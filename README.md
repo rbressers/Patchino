@@ -17,8 +17,8 @@ Free and open source.
 
 ## Install
 
-1. Download the zip from the [latest release](https://github.com/rbressers/Patchino/releases/latest) and open it.
-2. Move Patchino to your Applications folder and open it.
+1. Download the disk image from the [latest release](https://github.com/rbressers/Patchino/releases/latest) and open it.
+2. Drag Patchino to the Applications folder, and open it there.
 
 Requires macOS 15 or later on Apple silicon. Patchino keeps itself up to date.
 
@@ -77,7 +77,7 @@ The agent has to support version 2026-07-28 of the [Model Context Protocol](http
 
     ./release.sh 1.0
 
-This tests, builds, signs and notarizes the app, and puts it on GitHub as a draft. The script lists what it needs.
+This tests, builds, signs and notarizes the app and its disk image, and puts that on GitHub as a draft. The script lists what it needs.
 
 ## Build it yourself
 

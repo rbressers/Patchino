@@ -12,7 +12,8 @@ fail() { echo "$1" >&2; exit 1; }
 version=${1:-}
 identity="Developer ID Application"
 app=build/Patchino.app
-zip=build/Patchino-$version.zip
+zip=build/Patchino.zip
+dmg=build/Patchino-$version.dmg
 
 echo "$version" | grep -Eqx '[0-9]+(\.[0-9]+){1,2}' || fail "Usage: ./release.sh 1.0"
 [ -z "$(git status --porcelain)" ] || fail "Commit your changes first"
@@ -26,13 +27,21 @@ swift test
 VERSION=$version ./build.sh
 codesign --force --options runtime --timestamp --sign "$identity" "$app"
 
+# Sends $1 to Apple, and puts the approval in $2. That also fails when Apple rejected it.
+notarize() {
+    xcrun notarytool submit "$1" --keychain-profile patchino --wait
+    xcrun stapler staple "$2"
+}
+
+# First the app by itself, so the copy in Applications has its own approval and opens without a connection.
 ditto -c -k --keepParent "$app" "$zip"
-xcrun notarytool submit "$zip" --keychain-profile patchino --wait
-# Also fails when Apple rejected the app. The ticket goes into the app, so it needs a new zip.
-xcrun stapler staple "$app"
-rm "$zip"
-ditto -c -k --keepParent "$app" "$zip"
+notarize "$zip" "$app"
 spctl --assess --type execute "$app"
 
-gh release create "v$version" "$zip" --draft --target "$(git rev-parse HEAD)" --title "Patchino $version" --generate-notes
+./dmg.sh "$app" "$dmg"
+codesign --timestamp --sign "$identity" "$dmg"
+notarize "$dmg" "$dmg"
+spctl --assess --type open --context context:primary-signature "$dmg"
+
+gh release create "v$version" "$dmg" --draft --target "$(git rev-parse HEAD)" --title "Patchino $version" --generate-notes
 echo "Version $version is a draft. Check it on GitHub and publish it there."
