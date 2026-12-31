@@ -1,0 +1,22 @@
+[Unit]
+Description=Make the list of known security holes for Patchino
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=patchino
+Group=patchino
+ExecStart=/home/patchino/domains/patchino.example.com/known-holes/update.sh
+ExecStopPost=+/bin/sh -c '[ "$SERVICE_RESULT" = success ] || journalctl -u patchino-known-holes -n 20 --no-pager | mail -s "Patchino: the list of known holes was not updated" root'
+TimeoutStartSec=45min
+# The websites on this server come first.
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=200%
+MemoryMax=2G
+MemorySwapMax=0
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/patchino/domains/patchino.example.com/public_html
