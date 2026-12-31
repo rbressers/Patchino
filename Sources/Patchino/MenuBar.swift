@@ -175,7 +175,7 @@ struct MenuBarPanel: View {
         HStack {
             Image(nsImage: NSWorkspace.shared.icon(forFile: row.id)).resizable().frame(width: 26, height: 26).accessibilityHidden(true)
             VStack(alignment: .leading) {
-                Text(row.name).fontWeight(.medium)
+                AppName(row: row)
                 if let error = model.errors[row.id] {
                     Text(error).font(.caption).foregroundStyle(.red).help(error)
                 } else {
@@ -199,6 +199,23 @@ struct MenuBarPanel: View {
     private func setOpensAtLogin(_ isOn: Bool) {
         do { try LoginItem.set(isOn); loginError = nil } catch { loginError = error.localizedDescription }
         opensAtLogin = LoginItem.isOn
+    }
+}
+
+/// Opens the page of the app. Only looks like a link under the pointer, to keep the list quiet.
+struct AppName: View {
+    let row: AppRow
+    @Environment(\.openURL) private var openURL
+    @State private var isHovered = false
+
+    var body: some View {
+        if let page = row.page {
+            Button { openURL(page) } label: { Text(row.name).fontWeight(.medium).underline(isHovered) }
+                .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
+                .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
+        } else {
+            Text(row.name).fontWeight(.medium)
+        }
     }
 }
 

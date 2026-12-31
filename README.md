@@ -30,6 +30,7 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 
 ## Good to know
 
+- **More about an app:** click its name to open its website, its page in the App Store or its release on GitHub.
 - **Open apps:** the Update button quits the app for you and opens it again afterwards. "Update All" and automatic updates leave open apps alone.
 - **New major versions** that may need a new license wait for your click.
 - **App Store apps** are updated in the App Store. The button takes you there.
