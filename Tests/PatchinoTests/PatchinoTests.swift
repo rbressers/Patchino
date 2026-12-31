@@ -316,7 +316,34 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(url.absoluteString == "https://x/m")
 }
 
+@Test func ignoresOlderReleasesThatCountInAnotherWay() throws {
+    let json = Data("""
+    [{"tag_name":"v0.7","html_url":"https://x/new","prerelease":false,"published_at":"2021-11-01T00:00:00Z","assets":[]},
+     {"tag_name":"v0.65","html_url":"https://x/old","prerelease":false,"published_at":"2021-09-01T00:00:00Z","assets":[]}]
+    """.utf8)
+    #expect(try gitHubRelease(json: json, installed: Version("0.7"))?.version == "0.7")
+    #expect(try gitHubRelease(json: json, installed: Version("0.65"))?.version == "0.65")
+}
+
+@Test func distrustsTheVersionOfADisabledCask() throws {
+    let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app")))  // Chess is at 3.x
+    func release(_ version: String, _ state: String) throws -> Release? {
+        let catalog = try CaskCatalog(json: Data("""
+        [{"token":"chess","version":"\(version)","url":"https://github.com/owner/chess/releases/download/v1/Chess.dmg","homepage":"https://x/","artifacts":[{"app":["Chess.app"]}]\(state)}]
+        """.utf8))
+        return caskRelease(try #require(catalog.cask(for: app)), for: app, homebrewToken: "chess", microsoftID: nil)
+    }
+    let disabled = #","disabled":true,"disable_reason":"fails_gatekeeper_check""#
+    guard case .homebrew = try release("1.0", "")?.route else { Issue.record("not from Homebrew"); return }
+    #expect(try release("1.0", disabled) == nil)
+    #expect(try release("1.0", #","disabled":true,"disable_reason":"discontinued""#)?.version == "1.0")
+    guard case .website(let page) = try release("999", disabled)?.route else { Issue.record("no page"); return }
+    #expect(page.absoluteString == "https://github.com/owner/chess/releases/tag/v1")
+}
+
 @Test func findsRepositoryCandidates() {
+    #expect(gitHubRepo(download: URL(string: "https://github.com/owner/app/releases/download/v1/App.dmg")!) == "owner/app")
+    #expect(gitHubRepo(download: URL(string: "https://example.com/owner/app/App.dmg")!) == nil)
     #expect(gitHubRepo(bundleID: "com.garethgeorge.backrest") == "garethgeorge/backrest")
     #expect(gitHubRepo(bundleID: "io.github.owner.app") == "owner/app")
     #expect(gitHubRepo(bundleID: "com.single") == nil)

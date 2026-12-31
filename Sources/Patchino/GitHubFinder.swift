@@ -38,6 +38,13 @@ actor GitHubFinder {
         return nil
     }
 
+    /// The newest release in the repository that Homebrew got the app from. The page, because Patchino most likely can't install it.
+    func release(ofDisabled cask: Cask, for app: InstalledApp) async -> Release? {
+        guard let repo = cask.url.flatMap(gitHubRepo(download:)), let known = Version(cask.version),
+              let found = try? await release(of: repo, for: app, provenBy: known), let page = found.page else { return nil }
+        return Release(version: found.version, route: .website(page), source: found.source, notes: found.notes, page: page)
+    }
+
     private func localCandidates(_ app: InstalledApp) async throws -> [String] {
         let executable = Bundle(url: app.url)?.executableURL.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }
         return gitHubLinks(in: executable ?? Data(), named: app.name) + [gitHubRepo(bundleID: app.bundleID)].compactMap { $0 }
@@ -80,10 +87,14 @@ actor GitHubFinder {
 func gitHubRelease(json: Data, installed: Version?, needsPassword: Bool = false) throws -> Release? {
     struct Item: Decodable {
         struct Asset: Decodable { let name: String, browser_download_url: URL, digest: String? }
-        let tag_name: String, html_url: URL, prerelease: Bool, assets: [Asset], body: String?
+        let tag_name: String, html_url: URL, prerelease: Bool, published_at: String?, assets: [Asset], body: String?
     }
-    let releases = try JSONDecoder().decode([Item].self, from: json).compactMap { item in Version(item.tag_name).map { ($0, item) } }
-    if let installed, !releases.contains(where: { $0.0 == installed }) { return nil }
+    var releases = try JSONDecoder().decode([Item].self, from: json).compactMap { item in Version(item.tag_name).map { ($0, item) } }
+    if let installed {
+        guard let (_, proof) = releases.first(where: { $0.0 == installed }) else { return nil }
+        // An older release with a higher number was counted in another way: "0.65" came before "0.7", and "20180701" before "2026.08.02".
+        if let date = proof.published_at { releases.removeAll { ($0.1.published_at ?? date) < date } }
+    }
     guard let (_, newest) = releases.filter({ !$0.1.prerelease && $0.0.prerelease == nil }).max(by: { $0.0 < $1.0 }) else { return nil }
 
     var route = Route.website(newest.html_url)
@@ -92,6 +103,12 @@ func gitHubRelease(json: Data, installed: Version?, needsPassword: Bool = false)
         route = .download(asset.browser_download_url, sha256: checksum, needsPassword: needsPassword || name.hasSuffix(".pkg"))
     }
     return Release(version: newest.tag_name.replacing(/^[^0-9]*(?=\d)/, with: ""), route: route, source: "Developer's GitHub release", notes: newest.body, page: newest.html_url)
+}
+
+/// "https://github.com/owner/repo/releases/download/v1/App.dmg" -> "owner/repo".
+func gitHubRepo(download url: URL) -> String? {
+    let parts = url.pathComponents
+    return url.host() == "github.com" && parts.count > 3 ? "\(parts[1])/\(parts[2])" : nil
 }
 
 /// The page of the release that a download on GitHub belongs to.

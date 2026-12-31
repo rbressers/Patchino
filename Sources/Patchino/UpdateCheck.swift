@@ -152,16 +152,8 @@ private func check(_ app: InstalledApp, catalog: Result<CaskCatalog, Error>, mic
     var releases: [Release] = []
     var failed = (try? catalog.get()) == nil
 
-    if let cask, cask.runsHere {
-        let route: Route? = if let homebrewToken { .homebrew(token: homebrewToken, needsPassword: cask.installsPackage) }
-            else if let microsoftID { .microsoft(id: microsoftID) }
-            else if let url = cask.url, cask.installsApp || cask.installsPackage {
-                .download(url, sha256: cask.sha256, needsPassword: cask.installsPackage || app.isOwnedByRoot)
-            }
-            else if selfUpdating { .openApp }
-            else { nil }
-        releases.append(Release(version: cask.version, route: route, source: "Homebrew catalog (\(cask.token))", page: cask.url.flatMap(gitHubReleasePage) ?? cask.homepage))
-    }
+    let known = cask.flatMap { caskRelease($0, for: app, homebrewToken: homebrewToken, microsoftID: microsoftID) }
+    if let known, cask?.isDisabled == false { releases.append(known) }
     do {
         if let feed = app.sparkleFeed, let release = try sparkleRelease(appcast: await fetch(feed.absoluteString), needsPassword: app.isOwnedByRoot) {
             releases.append(release)
@@ -171,6 +163,8 @@ private func check(_ app: InstalledApp, catalog: Result<CaskCatalog, Error>, mic
             if let release = electronRelease(manifest: try await fetch(base + "latest-mac.yml"), base: base, needsPassword: app.isOwnedByRoot) { releases.append(release) }
         }
     } catch { failed = true }
+    // Last, because these only open a page, and on a tie the first one wins.
+    if let cask, cask.isDisabled { releases += [known, await finder.release(ofDisabled: cask, for: app)].compactMap { $0 } }
 
     // Either side can lag or be mismatched, so the highest version wins; on a tie the catalog, which has checksums.
     var best: Release?
@@ -186,6 +180,22 @@ private func check(_ app: InstalledApp, catalog: Result<CaskCatalog, Error>, mic
     }
     if best == nil, !failed { best = await finder.release(for: app) }
     return AppRow(app: app, release: best, selfUpdating: selfUpdating, homebrewToken: homebrewToken, failed: failed)
+}
+
+/// What Homebrew knows about an app. A disabled cask can still show that there is a newer version, but not that there is none.
+func caskRelease(_ cask: Cask, for app: InstalledApp, homebrewToken: String?, microsoftID: String?) -> Release? {
+    guard cask.runsHere, !cask.isDisabled || cask.isFinal || isUpdate(latest: cask.version, installed: app.version ?? "", build: app.build) == true else { return nil }
+    let page = cask.url.flatMap(gitHubReleasePage) ?? cask.homepage
+    // Most casks are disabled because macOS doesn't accept the app, and then Patchino can't install it either.
+    let route: Route? = if cask.isDisabled { page.map(Route.website) }
+        else if let homebrewToken { .homebrew(token: homebrewToken, needsPassword: cask.installsPackage) }
+        else if let microsoftID { .microsoft(id: microsoftID) }
+        else if let url = cask.url, cask.installsApp || cask.installsPackage {
+            .download(url, sha256: cask.sha256, needsPassword: cask.installsPackage || app.isOwnedByRoot)
+        }
+        else if cask.autoUpdates || app.updatesItself { .openApp }
+        else { nil }
+    return Release(version: cask.version, route: route, source: "Homebrew catalog (\(cask.token))", page: page)
 }
 
 private func appStoreReleases(_ apps: [InstalledApp], entity: String) async throws -> [String: Release] {
