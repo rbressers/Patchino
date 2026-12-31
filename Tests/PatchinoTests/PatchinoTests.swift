@@ -113,6 +113,23 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
         .write(to: app.appending(path: "Contents/Info.plist"))
     try await run("/usr/bin/codesign", ["--force", "--sign", "-", "-r=designated => always", app.path])
     #expect(throws: InstallError.self) { try requireSameDeveloper(URL(filePath: "/System/Applications/Chess.app"), as: app) }
+    #expect(!hasVerifiableDeveloper(app))
+    try FileManager.default.removeItem(at: app.appending(path: "Contents/_CodeSignature"))
+    try await run("/usr/bin/codesign", ["--remove-signature", app.path])
+    #expect(!hasVerifiableDeveloper(app))
+    #expect(hasVerifiableDeveloper(URL(filePath: "/System/Applications/Chess.app")))
+}
+
+@Test func leadsToAPageWhenAnUpdateCannotBeChecked() throws {
+    let gitHub = try #require(URL(string: "https://github.com/a/b/releases/download/v2/b.dmg")), other = try #require(URL(string: "https://example.com/b.dmg")), home = try #require(URL(string: "https://example.com/"))
+    func page(_ download: URL, _ homepage: URL?) -> String? {
+        guard case .website(let page) = routeByHand(download: download, homepage: homepage, updatesItself: true) else { return nil }
+        return page.absoluteString
+    }
+    #expect(page(gitHub, home) == "https://github.com/a/b/releases/tag/v2")
+    #expect(page(other, home) == "https://example.com/")
+    guard case .openApp = routeByHand(download: other, homepage: nil, updatesItself: true) else { Issue.record("does not open the app"); return }
+    #expect(routeByHand(download: other, homepage: nil, updatesItself: false) == nil)
 }
 
 /// The unsigned app inside is refused, but only after it was found.

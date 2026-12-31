@@ -17,7 +17,7 @@ enum Route: Sendable {
 
 struct Release: Sendable {
     let version: String
-    let route: Route?
+    var route: Route?
     let source: String
     /// What the developer says about this version, and a page with more. Only for agents.
     var notes: String?
@@ -185,6 +185,9 @@ private func check(_ app: InstalledApp, catalog: Result<CaskCatalog, Error>, mic
         if let page = noted.page { best?.page = page }
     }
     if best == nil, !failed { best = await finder.release(for: app) }
+    if case .download(let url, _, _) = best?.route, !hasVerifiableDeveloper(app.url) {
+        best?.route = routeByHand(download: url, homepage: cask?.homepage, updatesItself: selfUpdating)
+    }
     return AppRow(app: app, release: best, selfUpdating: selfUpdating, homebrewToken: homebrewToken, failed: failed)
 }
 
@@ -235,6 +238,11 @@ func electronRelease(manifest: Data, base: String, needsPassword: Bool = false) 
     let file = files.first { $0.contains("arm64") } ?? files.first { $0.contains("universal") } ?? files.first
     let url = file.flatMap { URL(string: base + $0) }
     return Release(version: String(version), route: url.map { .download($0, sha256: nil, needsPassword: needsPassword) }, source: "Developer's GitHub release", page: URL(string: base)?.deletingLastPathComponent())
+}
+
+/// For an app without a developer to compare an update with. Patchino would download it and then always refuse it.
+func routeByHand(download: URL, homepage: URL?, updatesItself: Bool) -> Route? {
+    (gitHubReleasePage(download: download) ?? homepage).map(Route.website) ?? (updatesItself ? .openApp : nil)
 }
 
 func fetch(_ address: String) async throws -> Data {

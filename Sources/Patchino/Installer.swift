@@ -258,6 +258,9 @@ func updateRequirement(of app: URL) throws -> String {
     return "(\(text)) and " + signed(by: try verifiedTeam(of: code))
 }
 
+/// Whether an update of this app can be checked at all. Apps without a signature, or signed without a certificate, can't.
+func hasVerifiableDeveloper(_ app: URL) -> Bool { (try? updateRequirement(of: app)) != nil }
+
 func requireSameDeveloper(_ new: URL, as old: URL) throws {
     let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate | kSecCSRestrictSymlinks)
     guard let requirement = requirement(try updateRequirement(of: old)),
