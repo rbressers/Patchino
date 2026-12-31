@@ -32,10 +32,16 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
      {"token":"office","version":"16","name":["Microsoft Office"],"artifacts":[{"uninstall":[{"delete":["/Applications/Microsoft Excel.app"]}]}]},
      {"token":"microsoft-excel","version":"16","name":["Microsoft Excel"],"artifacts":[{"zap":[{"trash":["~/Library/Preferences/com.microsoft.Excel.plist"]}]}]},
      {"token":"zoom","version":"7","name":["Zoom"],"artifacts":[{"uninstall":[{"delete":["/Applications/zoom.us.app"]}]}]},
+     {"token":"bitcoin-core","version":"32","name":["Bitcoin Core"],"artifacts":[{"app":["Bitcoin-Qt.app",{"target":"Bitcoin Core.app"}],"target":"/Applications/Bitcoin Core.app"}]},
+     {"token":"eclipse-java","version":"4","name":["Eclipse for Java"],"artifacts":[{"app":["Eclipse.app",{"target":"Eclipse Java.app"}],"target":"/Applications/Eclipse Java.app"}]},
+     {"token":"eclipse-php","version":"4","name":["Eclipse for PHP"],"artifacts":[{"app":["Eclipse.app",{"target":"Eclipse PHP.app"}],"target":"/Applications/Eclipse PHP.app"}]},
      {"token":"hermes-desktop","version":"1.1","name":["Hermes Agent Desktop"],"artifacts":[{"app":["Hermes Agent.app"],"target":"/Applications/Hermes Agent.app"},{"zap":[{"trash":["~/Library/Preferences/com.nousresearch.hermes.plist"]}]}]}]
     """.utf8))
     #expect(catalog.cask(appFile: "Telegram.app", bundleID: "")?.token == "telegram")
     #expect(catalog.cask(appFile: "Telegram Desktop.app", bundleID: "")?.token == "telegram-desktop")
+    #expect(catalog.cask(appFile: "Bitcoin Core.app", bundleID: "")?.token == "bitcoin-core")
+    #expect(catalog.cask(appFile: "Bitcoin-Qt.app", bundleID: "")?.token == "bitcoin-core")
+    #expect(catalog.cask(appFile: "Eclipse.app", bundleID: "") == nil)
     #expect(catalog.cask(appFile: "Microsoft Excel.app", bundleID: "com.microsoft.Excel")?.token == "microsoft-excel")
     #expect(catalog.cask(appFile: "zoom.us.app", bundleID: "us.zoom.xos")?.token == "zoom")
     #expect(catalog.cask(appFile: "Hermes.app", bundleID: "com.nousresearch.hermes") == nil)
