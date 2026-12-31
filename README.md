@@ -20,6 +20,10 @@ Free and open source.
 1. Download the disk image from the [latest release](https://github.com/rbressers/Patchino/releases/latest) and open it.
 2. Drag Patchino to the Applications folder, and open it there.
 
+Or with Homebrew:
+
+    brew install --cask rbressers/tap/patchino
+
 Requires macOS 15 or later on Apple silicon. Patchino keeps itself up to date.
 
 At the first start, Patchino helps you allow what it needs from macOS: notifications, opening at login and, if you use Homebrew, App Management. Without App Management, Homebrew deletes and reinstalls an app instead of updating it in place. Right-click the icon in the menu bar and choose "Permissions…" to change this later.
@@ -78,6 +82,8 @@ The agent has to support version 2026-07-28 of the [Model Context Protocol](http
     ./release.sh 1.0
 
 This tests, builds, signs and notarizes the app and its disk image, and puts that on GitHub as a draft. The script lists what it needs.
+
+After publishing it, put the new version and the checksum of the disk image in the [Homebrew tap](https://github.com/rbressers/homebrew-tap/blob/main/Casks/patchino.rb).
 
 ## Build it yourself
 
