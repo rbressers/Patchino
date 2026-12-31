@@ -4,7 +4,8 @@ set -eu
 cd "$(dirname "$0")"
 version=${VERSION:-0.1}
 # SwiftPM records the oldest supported macOS as the SDK version too, and then macOS gives the app the look of that version.
-swift build -c release -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)"
+# -S leaves out debug information, which has the folders of the Mac it was built on.
+swift build -c release -Xlinker -S -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)"
 app=build/Patchino.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
