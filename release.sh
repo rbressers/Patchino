@@ -25,6 +25,7 @@ if gh release view "v$version" >/dev/null 2>&1; then fail "Version $version alre
 
 swift test
 VERSION=$version ./build.sh
+if LC_ALL=C grep -rqaF "$HOME" "$app"; then fail "The app contains the path of your home folder"; fi
 codesign --force --options runtime --timestamp --sign "$identity" "$app"
 
 # Sends $1 to Apple, and puts the approval in $2. That also fails when Apple rejected it.
