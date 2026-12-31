@@ -42,6 +42,28 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(catalog.cask(appFile: "Unknown.app", bundleID: "com.example.unknown") == nil)
 }
 
+@Test func findsAppsThatWereReplacedInTheAppStore() throws {
+    func app(_ name: String, _ bundleID: String) throws -> InstalledApp {
+        let app = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString)/\(name).app")
+        try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
+        try (["CFBundleIdentifier": bundleID, "CFBundleShortVersionString": "14.5"] as NSDictionary).write(to: app.appending(path: "Contents/Info.plist"))
+        return try #require(InstalledApp(url: app))
+    }
+    let old = try app("Keynote", "com.apple.iWork.Keynote"), new = try app("Keynote Creator Studio", "com.apple.Keynote"), other = try app("Slides", "com.apple.iWork.Keynote")
+    defer { for app in [old, new, other] { try? FileManager.default.removeItem(at: app.url.deletingLastPathComponent()) } }
+    let json = Data("""
+    {"results":[{"bundleId":"com.apple.Keynote","version":"16.0","trackName":"Keynote: Design Presentations","trackViewUrl":"https://apps.apple.com/app/id1","minimumOsVersion":"26.0"}]}
+    """.utf8)
+    func latest(_ apps: [InstalledApp], macOS: String = "26.1") throws -> [String: String] {
+        try appStoreReleases(json: json, for: apps, macOS: Version(macOS)!).mapValues(\.version)
+    }
+    #expect(try latest([old]) == ["com.apple.iWork.Keynote": "16.0"])
+    #expect(try latest([old, new]) == ["com.apple.Keynote": "16.0"])  // already has the successor
+    #expect(try latest([old], macOS: "15.7").isEmpty)
+    #expect(try latest([other]).isEmpty)
+    #expect(shortened("com.apple.Keynote") == nil)
+}
+
 @Test func readsSparkleFeed() throws {
     let feed = """
     <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
