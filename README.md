@@ -46,7 +46,7 @@ The Homebrew catalog, the App Store, the app's own update feed (Sparkle) and Git
 
 Homebrew no longer follows some apps, mostly because macOS doesn't accept them. For those, Patchino asks GitHub about the repository that Homebrew got the app from, and the button opens the page of the newer version.
 
-For an app without a known source, Patchino looks for a repository on GitHub, using links inside the app, its bundle ID and its name. A repository only counts if the installed version is one of its releases. This sends the name and bundle ID of those apps to GitHub. Apps without a result are searched again after a week.
+For an app without a known source, Patchino looks for a repository on GitHub, using links inside the app, its bundle ID and its name. A repository only counts if the installed version is one of its releases. This sends the name and bundle ID of those apps to GitHub. Apps without a result are searched again after a week. GitHub allows 60 requests an hour; after that, Patchino uses the last answer it got.
 
 ## What leaves your Mac
 
