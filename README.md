@@ -36,7 +36,7 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 - **New major versions** that may need a new license wait for your click.
 - **App Store apps** are updated in the App Store. The button takes you there.
 - **Going back:** a replaced app goes to the Trash, except when Homebrew, Microsoft AutoUpdate or an installer package does the update.
-- **Apps for Intel processors** don't run on macOS 28 and later, apart from some old games. If you have any, they are under "Intel apps" in the sidebar.
+- **Apps for Intel processors** don't run on macOS 28 and later, apart from some old games. Such an app has the label "Intel", and "Intel apps" in the sidebar shows them together.
 - **Notifications** tell you which apps were updated automatically, or why that failed. Turn on "Notify about new versions" in the menu bar panel to hear about other updates too, once per version.
 - **After a restart:** turn on "Open at login" in the same place to keep automatic updates going. Checks missed during sleep or without a connection are caught up.
 - **Patchino itself** updates from its own releases once its window is closed. Turn this off with the switch behind Patchino in the list.

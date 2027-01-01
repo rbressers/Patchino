@@ -209,12 +209,19 @@ struct AppName: View {
     @State private var isHovered = false
 
     var body: some View {
-        if let page = row.page {
-            Button { openURL(page) } label: { Text(row.name).fontWeight(.medium).underline(isHovered) }
-                .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
-                .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
-        } else {
-            Text(row.name).fontWeight(.medium)
+        HStack(spacing: 6) {
+            if let page = row.page {
+                Button { openURL(page) } label: { Text(row.name).fontWeight(.medium).underline(isHovered) }
+                    .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
+                    .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
+            } else {
+                Text(row.name).fontWeight(.medium)
+            }
+            if row.app.isIntelOnly {
+                Text("Intel").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(.quaternary, in: .capsule).fixedSize()
+                    .help(Filter.intelOnly.help)
+            }
         }
     }
 }
@@ -236,11 +243,6 @@ struct VersionLine: View {
                 }
             }
             .monospacedDigit().foregroundStyle(.secondary)
-            if row.app.isIntelOnly {
-                Text("Intel").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1).background(.quaternary, in: .capsule).fixedSize()
-                    .help(Filter.intelOnly.help)
-            }
         }
     }
 
