@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launchedAtLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
         staysInMenuBar = launchedAtLogin || CommandLine.arguments.contains(inMenuBar)
         UNUserNotificationCenter.current().delegate = self
+        Notifications.addButtons()
         model.notify = { message in Task { await Notifications.post(message) } }
         // The first part also counts a minimized window, the second one the menu bar panel.
         model.hasOpenWindow = { NSApp.activationPolicy() == .regular || NSApp.windows.contains { $0.isVisible && $0.canBecomeKey } }

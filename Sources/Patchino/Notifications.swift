@@ -5,6 +5,8 @@ struct Message: Equatable {
     let body: String
     /// Shown when the user clicks the notification.
     var app: AppRow.ID?
+    /// Updated by the button in the notification, which is only there with such apps.
+    var updates: [AppRow.ID] = []
 }
 
 /// One message for everything a check brought up, nil when there is nothing to tell. The title is about what matters most.
@@ -25,6 +27,14 @@ private func subject(_ names: [String]) -> String {
     names.count > 3 ? "\(names.count) apps" : names.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
 }
 
+/// About automatic updates that wait for an app to be quit.
+func waitingMessage(_ rows: [AppRow]) -> Message? {
+    guard let first = rows.first else { return nil }
+    return Message(
+        title: "\(subject(rows.map(\.name))) can't be updated while \(rows.count == 1 ? "it is" : "they are") open",
+        body: rows.map { "\($0.name) \($0.latest)" }.joined(separator: ", "), app: first.id, updates: rows.map(\.id))
+}
+
 /// About apps with a security hole that is used in attacks.
 func attackMessage(_ rows: [AppRow]) -> Message? {
     guard let first = rows.first else { return nil }
@@ -40,6 +50,13 @@ func attackMessage(_ rows: [AppRow]) -> Message? {
 
 @MainActor
 enum Notifications {
+    nonisolated static let update = "update"
+
+    static func addButtons() {
+        let button = UNNotificationAction(identifier: update, title: "Restart and Update")
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: update, actions: [button], intentIdentifiers: [])])
+    }
+
     /// macOS only shows its question the first time.
     @discardableResult
     static func requestPermission() async -> Bool {
@@ -51,7 +68,8 @@ enum Notifications {
         let content = UNMutableNotificationContent()
         content.title = message.title
         content.body = message.body
-        if let app = message.app { content.userInfo = ["app": app] }
+        if let app = message.app { content.userInfo = ["app": app, "updates": message.updates] }
+        if !message.updates.isEmpty { content.categoryIdentifier = update }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }
@@ -63,8 +81,10 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let app = response.notification.request.content.userInfo["app"] as? String
+        let info = response.notification.request.content.userInfo
+        let app = info["app"] as? String, updates = info["updates"] as? [String] ?? [], isButton = response.actionIdentifier == Notifications.update
         await MainActor.run {
+            if isButton { Task { await model.updateWaiting(updates) }; return }
             model.focus = app
             openMainWindow()
         }
