@@ -151,7 +151,7 @@ struct AppList: View {
         HStack(spacing: 10) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: row.id)).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).fontWeight(.medium)
+                AppName(row: row)
                 VersionLine(row: row).font(.callout)
                 if let error = model.errors[row.id] {
                     Text(error).font(.caption).foregroundStyle(.red).help(error)

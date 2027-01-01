@@ -19,7 +19,7 @@ struct Release: Sendable {
     let version: String
     var route: Route?
     let source: String
-    /// What the developer says about this version, and a page with more. Only for agents.
+    /// What the developer says about this version, and a page with more.
     var notes: String?
     var page: URL?
 }
@@ -60,6 +60,13 @@ struct AppRow: Identifiable, Sendable {
             }
         case .update: release.map { String($0.version.prefix { $0 != "," }) } ?? "–"
         }
+    }
+
+    /// Where a click on the name leads. The address can come from the feed of an app, so nothing but a web page:
+    /// a link can also open a file or start an app.
+    var page: URL? {
+        if case .appStore(let page) = release?.route { return page }
+        return release?.page.flatMap { ["http", "https"].contains($0.scheme?.lowercased()) ? $0 : nil }
     }
 
     /// Patchino can install this without asking anything.

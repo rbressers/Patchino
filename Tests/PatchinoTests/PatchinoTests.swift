@@ -416,6 +416,19 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(macDownload(["a.exe", "a-linux.zip", "a.tar.gz"]) == nil)
 }
 
+@Test func opensNothingButPages() throws {
+    let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app")))
+    func page(_ page: String?, _ route: Route? = nil) -> String? {
+        AppRow(app: app, release: Release(version: "1.0", route: route, source: "", page: page.flatMap(URL.init(string:))), selfUpdating: false).page?.absoluteString
+    }
+    #expect(page("https://example.com/") == "https://example.com/")
+    #expect(page("file:///System/Applications/Chess.app") == nil)
+    #expect(page("ssh://example.com") == nil)
+    #expect(page("notes.html") == nil)
+    #expect(page("https://apps.apple.com/app/id1", .appStore(try #require(URL(string: "macappstore://apps.apple.com/app/id1")))) == "macappstore://apps.apple.com/app/id1")
+    #expect(AppRow(app: app, release: nil, selfUpdating: false).page == nil)
+}
+
 @Test func keepsAnUpdatedAppInPlace() throws {
     let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Calculator.app")))
     var row = AppRow(app: app, release: nil, selfUpdating: false)
