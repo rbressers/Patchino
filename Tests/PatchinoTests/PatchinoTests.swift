@@ -486,6 +486,12 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(!model.lastCheckFailed)
 }
 
+@Test func findsAppsByName() throws {
+    let row = AppRow(app: try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app"))), release: nil, selfUpdating: false)
+    #expect(["", "Chess", "hes", "CHÉSS"].allSatisfy(row.matches))
+    #expect(!row.matches("chest"))
+}
+
 @Test func describesUpdates() {
     let blender = (name: "Blender", version: "5.3.1"), zettlr = (name: "Zettlr", version: "4.11.1")
     let failure = (name: "Zettlr", reason: "Download failed")

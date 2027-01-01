@@ -63,6 +63,7 @@ struct AppList: View {
     @State private var filter = Filter.all
     @State private var selection: AppRow.ID?
     @State private var removal: AppRow?
+    @State private var search = ""
 
     var body: some View {
         NavigationSplitView {
@@ -84,6 +85,7 @@ struct AppList: View {
             apps.task(id: model.rows.isEmpty ? nil : model.focus) {
                 guard let id = model.focus, let row = model.rows.first(where: { $0.id == id }) else { return }
                 filter = Filter.updates.includes(row) ? .updates : .all
+                search = ""
                 selection = id
                 // The list has to show the filtered rows first, and guesses the height of rows it never drew, so one time ends up short.
                 for _ in 1...4 {
@@ -96,7 +98,7 @@ struct AppList: View {
     }
 
     private var apps: some View {
-        let rows = model.rows.filter(filter.includes).sorted(using: AppRow.sortOrder)
+        let rows = model.rows.filter { filter.includes($0) && $0.matches(search) }.sorted(using: AppRow.sortOrder)
         let updates = rows.filter(Filter.updates.includes), others = rows.filter { !Filter.updates.includes($0) }
         return List(selection: $selection) {
             if updates.isEmpty || others.isEmpty {
@@ -117,7 +119,11 @@ struct AppList: View {
         } message: { row in
             Text(removalMessage(row))
         }
-        .overlay { if model.isChecking && model.rows.isEmpty { ProgressView("Checking apps…") } }
+        .overlay {
+            if model.isChecking && model.rows.isEmpty { ProgressView("Checking apps…") }
+            else if rows.isEmpty && !search.isEmpty { ContentUnavailableView.search(text: search) }
+        }
+        .searchable(text: $search)
         .navigationSubtitle("\(model.statusText), \(model.rows.count) apps")
         .toolbar {
             ToolbarItemGroup {
