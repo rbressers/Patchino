@@ -37,7 +37,7 @@ struct PatchinoApp: App {
 }
 
 enum Filter: String, CaseIterable {
-    case all = "All", updates = "Updates", selfUpdating = "Self-updating", unknown = "Unknown version", intelOnly = "Not for macOS 28"
+    case all = "All", updates = "Updates", selfUpdating = "Self-updating", unknown = "Unknown version", intelOnly = "Intel apps"
 
     var symbol: String {
         switch self {
@@ -59,7 +59,7 @@ enum Filter: String, CaseIterable {
         }
     }
 
-    var help: String { self == .intelOnly ? "Made for Intel processors. macOS 27 is the last version that runs these apps, apart from some old games." : "" }
+    var help: String { self == .intelOnly ? "Made for Macs with an Intel processor. macOS 27 is the last version that runs these apps, apart from some old games." : "" }
 }
 
 struct AppList: View {
