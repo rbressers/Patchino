@@ -236,6 +236,11 @@ struct VersionLine: View {
                 }
             }
             .monospacedDigit().foregroundStyle(.secondary)
+            if row.app.isIntelOnly {
+                Text("Intel").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(.quaternary, in: .capsule).fixedSize()
+                    .help(Filter.intelOnly.help)
+            }
         }
     }
 
