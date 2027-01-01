@@ -37,7 +37,7 @@ struct PatchinoApp: App {
 }
 
 enum Filter: String, CaseIterable {
-    case all = "All", updates = "Updates", selfUpdating = "Self-updating", unknown = "Unknown version"
+    case all = "All", updates = "Updates", selfUpdating = "Self-updating", unknown = "Unknown version", intelOnly = "Not for macOS 28"
 
     var symbol: String {
         switch self {
@@ -45,6 +45,7 @@ enum Filter: String, CaseIterable {
         case .updates: "arrow.down.circle"
         case .selfUpdating: "arrow.clockwise"
         case .unknown: "questionmark.circle"
+        case .intelOnly: "cpu"
         }
     }
 
@@ -54,8 +55,11 @@ enum Filter: String, CaseIterable {
         case .updates: row.order == .update
         case .selfUpdating: row.selfUpdating
         case .unknown: row.status == .failed || (row.status == .unknown && row.app.origin != .apple)
+        case .intelOnly: row.app.isIntelOnly
         }
     }
+
+    var help: String { self == .intelOnly ? "Made for Intel processors. macOS 27 is the last version that runs these apps, apart from some old games." : "" }
 }
 
 struct AppList: View {
@@ -67,8 +71,8 @@ struct AppList: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $filter) {
-                ForEach(Filter.allCases, id: \.self) { filter in
-                    Label(filter.rawValue, systemImage: filter.symbol).badge(model.rows.count(where: filter.includes))
+                ForEach(Filter.allCases.filter { $0 != .intelOnly || $0 == filter || model.rows.contains(where: $0.includes) }, id: \.self) { filter in
+                    Label(filter.rawValue, systemImage: filter.symbol).badge(model.rows.count(where: filter.includes)).help(filter.help)
                 }
             }
             .toolbar(removing: .sidebarToggle)

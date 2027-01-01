@@ -429,6 +429,20 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(AppRow(app: app, release: nil, selfUpdating: false).page == nil)
 }
 
+@Test func findsAppsForIntelProcessors() async throws {
+    let app = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString).app"), code = app.appending(path: "Contents/MacOS/App")
+    defer { try? FileManager.default.removeItem(at: app) }
+    try FileManager.default.createDirectory(at: code.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try (["CFBundleExecutable": "App", "CFBundleIdentifier": "org.example.app"] as NSDictionary).write(to: app.appending(path: "Contents/Info.plist"))
+    #expect(InstalledApp(url: app)?.isIntelOnly == false)  // no code at all
+    try await run("/usr/bin/lipo", ["/usr/bin/true", "-thin", "x86_64", "-output", code.path])
+    #expect(InstalledApp(url: app)?.isIntelOnly == true)
+    // An update for both kinds of processors.
+    try FileManager.default.removeItem(at: code)
+    try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: code)
+    #expect(InstalledApp(url: app)?.isIntelOnly == false)
+}
+
 @Test func keepsAnUpdatedAppInPlace() throws {
     let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Calculator.app")))
     var row = AppRow(app: app, release: nil, selfUpdating: false)
