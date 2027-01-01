@@ -42,11 +42,13 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 
 The Homebrew catalog, the App Store, the app's own update feed (Sparkle) and GitHub releases. The highest version wins.
 
+Homebrew no longer follows some apps, mostly because macOS doesn't accept them. For those, Patchino asks GitHub about the repository that Homebrew got the app from, and the button opens the page of the newer version.
+
 For an app without a known source, Patchino looks for a repository on GitHub, using links inside the app, its bundle ID and its name. A repository only counts if the installed version is one of its releases. This sends the name and bundle ID of those apps to GitHub. Apps without a result are searched again after a week.
 
 ## What leaves your Mac
 
-- **GitHub** gets the name and bundle ID of apps without a known source, to look for their releases.
+- **GitHub** gets the name and bundle ID of apps without a known source, to look for their releases. It also sees which apps you have that Homebrew no longer follows.
 - **Apple** gets the bundle IDs of your App Store apps and your region, to look up the latest versions.
 - **The developer of an app** sees a request when Patchino reads the app's update feed or downloads an update.
 - **An AI agent**, and the company behind it, see all your apps with their known security holes. Only if you [turn that on](#ai-agents).

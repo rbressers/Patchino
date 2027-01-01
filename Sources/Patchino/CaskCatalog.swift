@@ -11,6 +11,10 @@ struct Cask: Sendable {
     let installsApp: Bool
     let installsPackage: Bool
     let runsHere: Bool
+    /// Homebrew no longer installs or follows it, so its version stands still.
+    let isDisabled: Bool
+    /// The developer stopped too, so that version is the last one.
+    let isFinal: Bool
 }
 
 /// Homebrew's public cask list, indexed by the app file and bundle identifiers each cask mentions.
@@ -44,7 +48,9 @@ struct CaskCatalog: Sendable {
                 autoUpdates: entry["auto_updates"] as? Bool ?? false,
                 installsApp: artifacts.contains { $0["app"] != nil },
                 installsPackage: artifacts.contains { $0["pkg"] != nil },
-                runsHere: macOS.isAtLeast(systems[">="]?.first) && systems["=="]?.contains("\(macOS.numbers[0])") != false
+                runsHere: macOS.isAtLeast(systems[">="]?.first) && systems["=="]?.contains("\(macOS.numbers[0])") != false,
+                isDisabled: entry["disabled"] as? Bool ?? false,
+                isFinal: ["discontinued", "unmaintained"].contains(entry["disable_reason"] as? String)
             )
             var files: Set<String> = [], identifiers: Set<String> = []
             for artifact in artifacts {
