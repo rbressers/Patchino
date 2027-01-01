@@ -1,7 +1,8 @@
 import Foundation
 
 enum Status: Int, Comparable, Sendable {
-    case update, failed, unknown, current
+    /// Skipped: there is an update, but the user doesn't want it.
+    case update, failed, unknown, current, skipped
     static func < (a: Status, b: Status) -> Bool { a.rawValue < b.rawValue }
 }
 
@@ -44,7 +45,7 @@ struct AppRow: Identifiable, Sendable {
     /// Apps with a known hole come first.
     var rank: Int { (safety == .hole || hadKnownHole ? 0 : 10) + order.rawValue }
     static let sortOrder = [KeyPathComparator(\AppRow.rank), KeyPathComparator(\AppRow.name, comparator: .localizedStandard)]
-    var order: Status { wasJustUpdated ? .update : status }
+    var order: Status { wasJustUpdated ? .update : status == .skipped ? .current : status }
     var id: String { app.url.path }
     var name: String { app.name }
     var installed: String { app.version ?? "–" }
@@ -59,9 +60,11 @@ struct AppRow: Identifiable, Sendable {
             case .macAppStore, .iOSAppStore: "Not in App Store"
             case .other: "No source found"
             }
-        case .update: release.map { String($0.version.prefix { $0 != "," }) } ?? "–"
+        case .update: newest
+        case .skipped: "Skipped \(newest)"
         }
     }
+    var newest: String { release.map { String($0.version.prefix { $0 != "," }) } ?? "–" }
 
     /// Where a click on the name leads. The address can come from the feed of an app, so nothing but a web page:
     /// a link can also open a file or start an app.
@@ -85,6 +88,11 @@ struct AppRow: Identifiable, Sendable {
               let current = Version(app.version ?? "")?.numbers.first else { return false }
         if case .appStore = release?.route { return false }
         return new > current && new < 20
+    }
+
+    /// Whether this update is the version that was skipped. Of a new major version that is every release, or the next small fix would bring it back.
+    func isSkipped(_ version: String) -> Bool {
+        release?.version == version || (isMajorUpdate && Version(newest)?.numbers.first == Version(version)?.numbers.first)
     }
 
     init(app: InstalledApp, release: Release?, selfUpdating: Bool, homebrewToken: String? = nil, failed: Bool = false) {

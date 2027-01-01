@@ -35,6 +35,7 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 - **Open apps:** the Update button quits the app for you and opens it again afterwards. "Update All" and automatic updates leave open apps alone.
 - **Apps that don't say who made them,** because they have no valid signature: Patchino can't check an update, so the button opens the website instead.
 - **New major versions** that may need a new license wait for your click.
+- **An update you don't want:** right-click the app and choose "Skip Version". It is not installed automatically either, and you hear about the next one as usual.
 - **App Store apps** are updated in the App Store. The button takes you there.
 - **Going back:** a replaced app goes to the Trash, except when Homebrew, Microsoft AutoUpdate or an installer package does the update.
 - **Apps for Intel processors** don't run on macOS 28 and later, apart from some old games. Such an app has the label "Intel", and "Intel apps" in the sidebar shows them together.

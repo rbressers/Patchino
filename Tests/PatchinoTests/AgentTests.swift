@@ -111,6 +111,20 @@ private let download = Route.download(URL(string: "https://localhost:1/x.zip")!,
         }
     }
 
+    @Test func leavesASkippedVersionAlone() async throws {
+        let row = try makeRow(), installs = Installs()
+        let model = UpdateModel { CheckResult(rows: [row], isComplete: true) } install: { await installs.add($0) }
+        defer { model.setSkipped(false, for: row) }
+        await model.check()
+        model.setSkipped(true, for: row)
+        let server = AgentServer(model: model)
+        let app = try #require((try await call("list_apps", ["show": "all"], on: server).json["apps"] as? [[String: Any]])?.first)
+        #expect(app["state"] as? String == "update_skipped_by_user" && app["latest"] == nil)
+        let refused = try #require((try await call("update_apps", ["ids": [row.id]], on: server).json["not_started"] as? [[String: Any]])?.first)
+        #expect(refused["reason"] as? String == "do nothing, the user skipped this version")
+        #expect(await installs.started.isEmpty)
+    }
+
     @Test func givesReleaseNotes() async throws {
         let short = try makeRow(notes: "Fixes a crash"), long = try makeRow(notes: String(repeating: "x", count: 20_000)), none = try makeRow()
         let server = await server([short, long, none])
