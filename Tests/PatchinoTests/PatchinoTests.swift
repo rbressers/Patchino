@@ -416,6 +416,19 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(macDownload(["a.exe", "a-linux.zip", "a.tar.gz"]) == nil)
 }
 
+@Test func noticesChangesInAFolder() async throws {
+    // FSEvents only knows the real path.
+    let folder = URL(filePath: "/private/tmp/PatchinoTest-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder.appending(path: "App.app/Contents"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let noticed = Task { for await _ in changes(in: [folder]) { return true }; return false }
+    let timeout = Task { try await Task.sleep(for: .seconds(20)); noticed.cancel() }
+    try await Task.sleep(for: .milliseconds(500))
+    try Data("new".utf8).write(to: folder.appending(path: "App.app/Contents/Info.plist"))
+    #expect(await noticed.value)
+    timeout.cancel()
+}
+
 @Test func opensNothingButPages() throws {
     let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app")))
     func page(_ page: String?, _ route: Route? = nil) -> String? {
@@ -658,6 +671,19 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(await messages(UpdateModel { await source.check() }).isEmpty)
         try await source.add(entry(#""CVE-1":[["0","1.1"]],"CVE-2":[["0","1.2"]]"#))
         #expect(await messages(model).map(\.body) == ["\(app.name): no update yet"])
+    }
+
+    @Test func takesOverUpdatesFromOutside() async throws {
+        let a = try makeApp(), b = try makeApp(), source = Source(), log = Log(), model = UpdateModel { await source.check() }
+        defer { for app in [a, b] { try? FileManager.default.removeItem(at: app.url) } }
+        await source.offer([(a, "1.1", page), (b, "1.2", page)])
+        await model.check()
+        // Nothing of this may come from a new check.
+        await source.offer([])
+        for row in model.rows { try log.install(row) }  // both are 1.1 now
+        model.takeOver(try [a, b].map { try #require(InstalledApp(url: $0.url)) })
+        #expect(model.rows.map(\.installed) == ["1.1", "1.1"] && model.rows.map(\.status) == [.current, .update])
+        #expect(model.rows.map(\.wasJustUpdated) == [true, false] && model.updateCount == 1)
     }
 
     @Test func nothingAtTheFirstCompleteCheck() async throws {

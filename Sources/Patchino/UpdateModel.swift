@@ -84,10 +84,20 @@ final class UpdateModel {
         }
     }
 
+    /// Looks right away when something else changes an app, such as the App Store.
+    func watch() async {
+        for await _ in changes(in: InstalledApp.folders) {
+            // A check that is still running may have read the old version.
+            while isChecking || !installing.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+            await refresh()
+        }
+    }
+
     /// Checks if that is due, then installs the automatic updates that can go ahead. Apps in use wait for a later round,
     /// failed updates for the next check.
     func refresh() async {
         let installed = await Task.detached { InstalledApp.scan() }.value
+        takeOver(installed)
         let new = needsCheck(lastCheck: lastCheck, now: Date(), known: rows.map(\.app), installed: installed) ? await check() : []
         let due = automaticUpdates.filter { errors[$0.id] == nil && !isInUse($0.app) && !installing.contains($0.id) }
         await installAll(due)
@@ -109,6 +119,21 @@ final class UpdateModel {
             notify(message)
         }
         if !hasOpenWindow() { await restartIfUpdated() }
+    }
+
+    /// Apps that something else updated. Their newest version is known, so this needs no check.
+    func takeOver(_ installed: [InstalledApp]) {
+        guard !isChecking else { return }
+        for app in installed where !installing.contains(app.url.path) {
+            guard let index = rows.firstIndex(where: { $0.id == app.url.path }) else { continue }
+            let old = rows[index]
+            // Another kind of app in the same place can have another source.
+            guard (old.app.version, old.app.build) != (app.version, app.build), old.app.bundleID == app.bundleID, old.app.origin == app.origin,
+                  let new = old.rescanned() else { continue }
+            rows[index] = applyHandled(new)
+            rows[index].wasJustUpdated = old.status == .update && rows[index].status == .current
+            errors[old.id] = nil
+        }
     }
 
     private func isInUse(_ app: InstalledApp) -> Bool { app.isPatchino ? hasOpenWindow() : app.isRunning }

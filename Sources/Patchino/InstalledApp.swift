@@ -50,10 +50,11 @@ struct InstalledApp: Sendable {
         return CFPreferencesCopyAppValue("SUEnableAutomaticChecks" as CFString, bundleID as CFString) as? Bool ?? true
     }
 
+    static let folders = [URL(filePath: "/Applications"), URL.homeDirectory.appending(path: "Applications")]
+
     /// Apps in /Applications and ~/Applications, including one folder deep ("Utilities", "SketchUp 2022"), and Patchino itself.
     static func scan() -> [InstalledApp] {
-        let roots = [URL(filePath: "/Applications"), URL.homeDirectory.appending(path: "Applications")]
-        var apps = roots.flatMap { root in
+        var apps = folders.flatMap { root in
             contents(root).flatMap { $0.pathExtension == "app" ? [$0] : contents($0).filter { $0.pathExtension == "app" } }
         }
         // macOS runs a fresh download from a read-only place until it is moved, and there it can't be replaced.
@@ -69,6 +70,24 @@ struct InstalledApp: Sendable {
 
     private static func contents(_ folder: URL) -> [URL] {
         (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    }
+}
+
+/// Comes out once for everything that changes within three seconds, and once for everything that changes while nobody is waiting for it.
+/// Never stops, because Patchino listens for as long as it runs.
+func changes(in folders: [URL]) -> AsyncStream<Void> {
+    final class Listener: Sendable {
+        let tell: @Sendable () -> Void
+        init(tell: @escaping @Sendable () -> Void) { self.tell = tell }
+    }
+    return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+        let listener = Unmanaged.passRetained(Listener { continuation.yield() })
+        var context = FSEventStreamContext(version: 0, info: listener.toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        guard let stream = FSEventStreamCreate(nil, { _, listener, _, _, _, _ in
+            listener.map { Unmanaged<Listener>.fromOpaque($0).takeUnretainedValue().tell() }
+        }, &context, folders.map(\.path) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 3, 0) else { return continuation.finish() }
+        FSEventStreamSetDispatchQueue(stream, .main)
+        FSEventStreamStart(stream)
     }
 }
 
