@@ -146,7 +146,7 @@ final class UpdateModel {
             // Another kind of app in the same place can have another source.
             guard (old.app.version, old.app.build) != (app.version, app.build), old.app.bundleID == app.bundleID, old.app.origin == app.origin,
                   let new = old.rescanned() else { continue }
-            rows[index] = applyHandled(new)
+            rows[index] = applyChoices(new)
             rows[index].wasJustUpdated = old.status == .update && rows[index].status == .current
             errors[old.id] = nil
         }
