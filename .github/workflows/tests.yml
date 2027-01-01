@@ -1,0 +1,29 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+# A pull request can come from anyone, so it can only read.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.macOS }}
+    strategy:
+      fail-fast: false
+      matrix:
+        macOS: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.macOS }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The default on macOS 15 is too old for the look of macOS 26.
+      - name: Use the newest Xcode
+        run: sudo xcode-select --switch "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)" && swift --version
+      - run: swift test
+      - run: python3 -m unittest discover KnownHoles
