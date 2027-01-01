@@ -119,6 +119,7 @@ struct MenuBarPanel: View {
     private var model: UpdateModel { delegate.model }
     @State private var opensAtLogin = LoginItem.isOn
     @State private var loginError: String?
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(AgentConnection.isOnKey) private var allowsAgents = false
 
     var body: some View {
@@ -158,7 +159,8 @@ struct MenuBarPanel: View {
             }
             .padding(.vertical, 9).padding(.horizontal, 12)
             .background(.quinary, in: .rect(cornerRadius: 14))
-            Button { delegate.openMainWindow() } label: { Text("Show All Apps").frame(maxWidth: .infinity) }
+            // macOS only closes the panel after a click outside it.
+            Button { dismiss(); delegate.openMainWindow() } label: { Text("Show All Apps").frame(maxWidth: .infinity) }
                 .controlSize(.large).buttonBorderShape(.capsule)
         }
         .padding(12)
@@ -197,7 +199,7 @@ struct MenuBarPanel: View {
     private func setAnnouncesNewVersions(_ isOn: Bool) {
         model.announcesNewVersions = isOn
         // macOS asks only once. After a refusal, the permissions page leads to the right settings.
-        if isOn { Task { if await !Notifications.requestPermission() { delegate.showPermissions() } } }
+        if isOn { Task { if await !Notifications.requestPermission() { dismiss(); delegate.showPermissions() } } }
     }
 
     private func setOpensAtLogin(_ isOn: Bool) {
