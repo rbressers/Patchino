@@ -386,6 +386,28 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(page.absoluteString == "https://github.com/owner/chess/releases/tag/v1")
 }
 
+@Test func keepsTheLastAnswerWhenGitHubRefuses() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app")))
+    func latest(_ version: String, in repo: String = "owner/chess", status: Int, json: String = "[]") async throws -> String? {
+        let catalog = try CaskCatalog(json: Data(#"[{"token":"chess","version":"\#(version)","url":"https://github.com/\#(repo)/releases/download/v1/Chess.dmg","artifacts":[{"app":["Chess.app"]}]}]"#.utf8))
+        // Every check has its own finder.
+        let finder = GitHubFinder(answers: folder) { (Data(json.utf8), HTTPURLResponse(url: $0.url!, statusCode: status, httpVersion: nil, headerFields: nil)!) }
+        return await finder.release(ofDisabled: try #require(catalog.cask(for: app)), for: app)?.version
+    }
+    let json = #"[{"tag_name":"v2.0","html_url":"https://x/2","prerelease":false,"assets":[]},{"tag_name":"v1.0","html_url":"https://x/1","prerelease":false,"assets":[]}]"#
+    #expect(try await latest("1.0", status: 403) == nil)
+    #expect(try await latest("1.0", status: 200, json: json) == "2.0")
+    #expect(try await latest("1.0", status: 403) == "2.0")
+    #expect(try await latest("1.0", status: 500) == "2.0")
+    // Not for a version that the old answer doesn't have, or for another repository.
+    #expect(try await latest("3.0", status: 403) == nil)
+    #expect(try await latest("1.0", in: "other/chess", status: 403) == nil)
+    // The repository is gone.
+    #expect(try await latest("1.0", status: 404) == nil)
+}
+
 @Test func recognizesTheInstalledVersionInAFileName() throws {
     let json = Data("""
     [{"tag_name":"0.100","html_url":"https://x/r","prerelease":false,"assets":[]},
