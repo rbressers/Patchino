@@ -31,6 +31,7 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 ## Good to know
 
 - **Open apps:** the Update button quits the app for you and opens it again afterwards. "Update All" and automatic updates leave open apps alone.
+- **Apps that don't say who made them,** because they have no valid signature: Patchino can't check an update, so the button opens the website instead.
 - **New major versions** that may need a new license wait for your click.
 - **App Store apps** are updated in the App Store. The button takes you there.
 - **Going back:** a replaced app goes to the Trash, except when Homebrew, Microsoft AutoUpdate or an installer package does the update.
