@@ -344,10 +344,24 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(url.absoluteString == "https://x/m")
 }
 
+@Test func recognizesTheInstalledVersionInAFileName() throws {
+    let json = Data("""
+    [{"tag_name":"0.100","html_url":"https://x/r","prerelease":false,"assets":[]},
+     {"tag_name":"0.9","html_url":"https://x/o","prerelease":false,"assets":[
+        {"name":"app-0.90.r7758.dmg","browser_download_url":"https://x/m","digest":null},
+        {"name":"app-0.91-win64.zip","browser_download_url":"https://x/w","digest":null}]}]
+    """.utf8)
+    #expect(try gitHubRelease(json: json, installed: Version("0.90 r7758"))?.version == "0.100")
+    #expect(try gitHubRelease(json: json, installed: Version("0.91")) == nil)
+}
+
 @Test func findsRepositoryCandidates() {
     #expect(gitHubRepo(bundleID: "com.garethgeorge.backrest") == "garethgeorge/backrest")
     #expect(gitHubRepo(bundleID: "io.github.owner.app") == "owner/app")
     #expect(gitHubRepo(bundleID: "com.single") == nil)
+    let found = ["fork/qelectrotech", "someone/qelectrotech-symbols", "other/qelectrotechfree", "qelectrotech/qelectrotech-source-mirror", "a/b-qelectrotech", "third/qelectrotech"]
+    #expect(likelyRepos(found, named: "QElectroTech") == ["qelectrotech/qelectrotech-source-mirror", "fork/qelectrotech", "third/qelectrotech"])
+    #expect(likelyRepos(["a/background-music-releases", "b/BackgroundMusicFree"], named: "Background Music") == ["a/background-music-releases"])
     let code = Data("x\0https://github.com/lib/other\0https://github.com/kyleneideck/BackgroundMusic/issues\0".utf8)
     #expect(gitHubLinks(in: code, named: "Background Music") == ["kyleneideck/BackgroundMusic"])
 }
