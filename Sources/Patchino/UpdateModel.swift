@@ -36,6 +36,11 @@ final class UpdateModel {
         didSet { UserDefaults.standard.set(handled, forKey: "handled") }
     }
 
+    /// App path -> the version the user doesn't want.
+    private(set) var skipped = UserDefaults.standard.dictionary(forKey: "skipped") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(skipped, forKey: "skipped") }
+    }
+
     var announcesNewVersions = UserDefaults.standard.bool(forKey: "announcesNewVersions") {
         didSet {
             UserDefaults.standard.set(announcesNewVersions, forKey: "announcesNewVersions")
@@ -123,7 +128,7 @@ final class UpdateModel {
         lastCheck = result.isComplete ? Date() : nil
         // Older versions say more than a list of errors.
         if result.isComplete || rows.isEmpty {
-            rows = result.rows.map(applyHandled)
+            rows = result.rows.map(applyChoices)
             errors = [:]
         }
         isChecking = false
@@ -178,6 +183,7 @@ final class UpdateModel {
             rows.removeAll { $0.id == row.id }
             automatic.remove(row.id)
             handled[row.id] = nil
+            skipped[row.id] = nil
         } catch {
             errors[row.id] = error.localizedDescription
         }
@@ -197,7 +203,7 @@ final class UpdateModel {
             handled[row.id] = handledKey(new)
             if row.app.isPatchino { needsRestart = true }
             if let index = rows.firstIndex(where: { $0.id == row.id }) {
-                rows[index] = applyHandled(new)
+                rows[index] = applyChoices(new)
                 rows[index].wasJustUpdated = true
             }
         } catch {
@@ -207,10 +213,19 @@ final class UpdateModel {
 
     private func handledKey(_ row: AppRow) -> String { "\(row.release?.version ?? "")|\(row.app.build ?? "")" }
 
-    private func applyHandled(_ row: AppRow) -> AppRow {
+    /// Takes away the updates that Patchino already installed and those the user skipped.
+    private func applyChoices(_ row: AppRow) -> AppRow {
         var row = row
         if row.status == .update, handled[row.id] == handledKey(row) { row.status = .current }
+        if row.status == .update, let version = skipped[row.id], row.isSkipped(version) { row.status = .skipped }
         return row
+    }
+
+    func setSkipped(_ isSkipped: Bool, for row: AppRow) {
+        guard let index = rows.firstIndex(where: { $0.id == row.id }), [.update, .skipped].contains(rows[index].status), !installing.contains(row.id) else { return }
+        skipped[row.id] = isSkipped ? rows[index].release?.version : nil
+        rows[index].status = isSkipped ? .skipped : .update
+        errors[row.id] = nil
     }
 }
 

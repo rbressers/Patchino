@@ -188,6 +188,8 @@ struct MenuBarPanel: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 46)
+        .contentShape(.rect)
+        .contextMenu { SkipButton(row: row, model: model) }
     }
 
     private func setAnnouncesNewVersions(_ isOn: Bool) {
@@ -254,6 +256,21 @@ struct SafetyShield: View {
         case .unknown: ("shield.fill", .gray, "Unknown if it has security holes")
         }
         Image(systemName: icon).foregroundStyle(color).help(meaning).accessibilityLabel(meaning)
+    }
+}
+
+/// In the menu of an app that has an update.
+struct SkipButton: View {
+    let row: AppRow
+    let model: UpdateModel
+
+    var body: some View {
+        if row.status == .update {
+            let major = row.isMajorUpdate ? Version(row.newest)?.numbers.first : nil
+            Button("Skip Version \(major.map(String.init) ?? row.newest)") { model.setSkipped(true, for: row) }
+        } else if row.status == .skipped {
+            Button("Stop Skipping \(row.newest)") { model.setSkipped(false, for: row) }
+        }
     }
 }
 

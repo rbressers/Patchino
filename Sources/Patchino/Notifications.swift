@@ -30,8 +30,9 @@ func attackMessage(_ rows: [AppRow]) -> Message? {
     guard let first = rows.first else { return nil }
     let advice = rows.map { row in
         if row.app.origin == .apple { return "\(row.name): update macOS" }
-        let isFixed = row.status == .update && row.holes?.attacks(on: row.release?.version ?? "", build: nil).isEmpty == true
-        return isFixed ? "\(row.name): update to \(row.latest)" : "\(row.name): no update yet"
+        // Also when the user skipped the update, because now there is a reason to take it.
+        let isFixed = [.update, .skipped].contains(row.status) && row.holes?.attacks(on: row.release?.version ?? "", build: nil).isEmpty == true
+        return isFixed ? "\(row.name): update to \(row.newest)" : "\(row.name): no update yet"
     }
     let holes = rows.count == 1 ? "A security hole in \(first.name) is" : "Security holes in \(subject(rows.map(\.name))) are"
     return Message(title: "\(holes) used in attacks", body: advice.joined(separator: "\n"), app: first.id)

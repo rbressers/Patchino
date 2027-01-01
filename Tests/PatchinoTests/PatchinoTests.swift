@@ -636,6 +636,34 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(combined.first?.body.hasSuffix("\nNew: \(a.name) 1.4") == true)
     }
 
+    @Test func skippedVersions() async throws {
+        let app = try makeApp(), id = app.url.path, source = Source(), model = UpdateModel { await source.check() }
+        let before = model.automatic
+        defer { model.automatic = before; model.announcesNewVersions = false; try? FileManager.default.removeItem(at: app.url) }
+        func latest(_ version: String, in model: UpdateModel) async throws -> String {
+            await source.offer([(app, version, unreachable)])
+            #expect(await messages(model).isEmpty)
+            return try #require(model.rows.first).latest
+        }
+        #expect(try await latest("1.1", in: model) == "1.1")
+        model.setSkipped(true, for: model.rows[0])
+        model.automatic = [id]
+        #expect(model.updateCount == 0 && model.bulkUpdates.isEmpty && model.rows[0].latest == "Skipped 1.1")
+        let restarted = UpdateModel { await source.check() }
+        #expect(try await latest("1.1", in: restarted) == "Skipped 1.1")
+        restarted.automatic = []
+        #expect(try await latest("1.2", in: restarted) == "1.2")
+        // All of a new major version, but not the next one.
+        #expect(try await latest("2.0", in: restarted) == "2.0")
+        restarted.setSkipped(true, for: restarted.rows[0])
+        #expect(try await latest("2.0.1", in: restarted) == "Skipped 2.0.1")
+        #expect(try await latest("1.3", in: restarted) == "1.3")
+        #expect(try await latest("3.0", in: restarted) == "3.0")
+        #expect(try await latest("2.1", in: restarted) == "Skipped 2.1")
+        restarted.setSkipped(false, for: restarted.rows[0])
+        #expect(restarted.updateCount == 1 && restarted.skipped[id] == nil)
+    }
+
     @Test func attacksOnce() async throws {
         actor Source {
             var row: AppRow
@@ -656,6 +684,11 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(await messages(model) == [Message(title: "A security hole in \(app.name) is used in attacks", body: "\(app.name): update to 1.1", app: app.url.path)])
         #expect(await messages(model).isEmpty)
         #expect(await messages(UpdateModel { await source.check() }).isEmpty)
+        // A skipped version can be the one that helps.
+        model.setSkipped(true, for: model.rows[0])
+        try await source.add(entry(#""CVE-1":[["0","1.1"]],"CVE-3":[["0","1.1"]]"#))
+        #expect(await messages(model).map(\.body) == ["\(app.name): update to 1.1"])
+        model.setSkipped(false, for: model.rows[0])
         try await source.add(entry(#""CVE-1":[["0","1.1"]],"CVE-2":[["0","1.2"]]"#))
         #expect(await messages(model).map(\.body) == ["\(app.name): no update yet"])
     }

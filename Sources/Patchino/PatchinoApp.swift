@@ -108,6 +108,7 @@ struct AppList: View {
         }
         .listStyle(.inset)
         .contextMenu(forSelectionType: AppRow.ID.self) { ids in
+            if let row = model.rows.first(where: { $0.id == ids.first }) { SkipButton(row: row, model: model) }
             Button("Remove…", role: .destructive) { removal = removable(ids.first) }.disabled(removable(ids.first) == nil)
         }
         .onDeleteCommand { removal = removable(selection) }
