@@ -48,6 +48,7 @@ struct AppRow: Identifiable, Sendable {
     var id: String { app.url.path }
     var name: String { app.name }
     var installed: String { app.version ?? "–" }
+    func matches(_ search: String) -> Bool { search.isEmpty || name.localizedStandardContains(search) }
     var latest: String {
         switch status {
         case .current: wasJustUpdated ? "Updated" : "Up to date"
