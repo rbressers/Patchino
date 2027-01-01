@@ -189,6 +189,8 @@ struct MenuBarPanel: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 46)
+        .contentShape(.rect)
+        .contextMenu { SkipButton(row: row, model: model) }
     }
 
     private func setAnnouncesNewVersions(_ isOn: Bool) {
@@ -210,12 +212,19 @@ struct AppName: View {
     @State private var isHovered = false
 
     var body: some View {
-        if let page = row.page {
-            Button { openURL(page) } label: { Text(row.name).fontWeight(.medium).underline(isHovered) }
-                .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
-                .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
-        } else {
-            Text(row.name).fontWeight(.medium)
+        HStack(spacing: 6) {
+            if let page = row.page {
+                Button { openURL(page) } label: { Text(row.name).fontWeight(.medium).underline(isHovered) }
+                    .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
+                    .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
+            } else {
+                Text(row.name).fontWeight(.medium)
+            }
+            if row.app.isIntelOnly {
+                Text("Intel").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(.quaternary, in: .capsule).fixedSize()
+                    .help(Filter.intelOnly.help)
+            }
         }
     }
 }
@@ -231,7 +240,11 @@ struct VersionLine: View {
                 if row.wasJustUpdated {
                     Text("Updated to \(row.installed)").foregroundStyle(.green)
                 } else if row.status == .update {
-                    Text("\(row.installed) → \(Text(row.latest).fontWeight(.semibold).foregroundStyle(latest))").help(row.release?.source ?? "")
+                    HStack(spacing: 0) {
+                        Text("\(row.installed) → ")
+                        NewVersion(row: row).fontWeight(.semibold).foregroundStyle(latest)
+                    }
+                    .help(row.release?.source ?? "")
                 } else {
                     Text(row.installed)
                 }
@@ -242,6 +255,42 @@ struct VersionLine: View {
 
     /// The accent color can't be read on a selected row, which has the same color.
     private var latest: AnyShapeStyle { prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint) }
+}
+
+/// Shows what is new. Only looks like a link under the pointer, as the name of an app.
+struct NewVersion: View {
+    let row: AppRow
+    @State private var isHovered = false
+    @State private var showsNotes = false
+
+    var body: some View {
+        if let notes = row.release?.notes.map(readableNotes), !notes.characters.isEmpty {
+            Button { showsNotes = true } label: { Text(row.latest).underline(isHovered) }
+                .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
+                .accessibilityLabel("What's new in \(row.latest)")
+                .popover(isPresented: $showsNotes, arrowEdge: .bottom) { ReleaseNotes(row: row, notes: notes) }
+        } else {
+            Text(row.latest)
+        }
+    }
+}
+
+struct ReleaseNotes: View {
+    let row: AppRow
+    let notes: AttributedString
+
+    var body: some View {
+        let text = Text(notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(row.name) \(row.latest)").font(.headline)
+            // As high as the text, up to a limit.
+            ViewThatFits(in: .vertical) { text; ScrollView { text } }
+            if let page = row.page { Link("Open Page", destination: page) }
+        }
+        .padding(16)
+        .frame(width: 380)
+        .frame(maxHeight: 400)
+    }
 }
 
 struct SafetyShield: View {
@@ -255,6 +304,21 @@ struct SafetyShield: View {
         case .unknown: ("shield.fill", .gray, "Unknown if it has security holes")
         }
         Image(systemName: icon).foregroundStyle(color).help(meaning).accessibilityLabel(meaning)
+    }
+}
+
+/// In the menu of an app that has an update.
+struct SkipButton: View {
+    let row: AppRow
+    let model: UpdateModel
+
+    var body: some View {
+        if row.status == .update {
+            let major = row.isMajorUpdate ? Version(row.newest)?.numbers.first : nil
+            Button("Skip Version \(major.map(String.init) ?? row.newest)") { model.setSkipped(true, for: row) }
+        } else if row.status == .skipped {
+            Button("Stop Skipping \(row.newest)") { model.setSkipped(false, for: row) }
+        }
     }
 }
 

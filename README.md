@@ -30,12 +30,16 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 
 ## Good to know
 
+- **What is new:** click the new version of an app to read what its developer says about it, if Patchino knows that.
 - **More about an app:** click its name to open its website, its page in the App Store or its release on GitHub.
 - **Open apps:** the Update button quits the app for you and opens it again afterwards. "Update All" and automatic updates leave open apps alone. If an app stays open for three days, a notification offers to restart and update it.
 - **Apps that don't say who made them,** because they have no valid signature: Patchino can't check an update, so the button opens the website instead.
+- **Automatic updates** wait until a version is three days old, because a broken or hacked one is often found out by then. Patchino doesn't wait when the version you have has a known security hole.
 - **New major versions** that may need a new license wait for your click.
+- **An update you don't want:** right-click the app and choose "Skip Version". It is not installed automatically either, and you hear about the next one as usual.
 - **App Store apps** are updated in the App Store. The button takes you there.
 - **Going back:** a replaced app goes to the Trash, except when Homebrew, Microsoft AutoUpdate or an installer package does the update.
+- **Apps for Intel processors** don't run on macOS 28 and later, apart from some old games. Such an app has the label "Intel", and "Intel apps" in the sidebar shows them together.
 - **Notifications** tell you which apps were updated automatically, or why that failed. Turn on "Notify about new versions" in the menu bar panel to hear about other updates too, once per version.
 - **After a restart:** turn on "Open at login" in the same place to keep automatic updates going. Checks missed during sleep or without a connection are caught up.
 - **Patchino itself** updates from its own releases once its window is closed. Turn this off with the switch behind Patchino in the list.
@@ -46,7 +50,7 @@ The Homebrew catalog, the App Store, the app's own update feed (Sparkle) and Git
 
 Homebrew no longer follows some apps, mostly because macOS doesn't accept them. For those, Patchino asks GitHub about the repository that Homebrew got the app from, and the button opens the page of the newer version.
 
-For an app without a known source, Patchino looks for a repository on GitHub, using links inside the app, its bundle ID and its name. A repository only counts if the installed version is one of its releases. This sends the name and bundle ID of those apps to GitHub. Apps without a result are searched again after a week.
+For an app without a known source, Patchino looks for a repository on GitHub, using links inside the app, its bundle ID and its name. A repository only counts if the installed version is one of its releases. This sends the name and bundle ID of those apps to GitHub. Apps without a result are searched again after a week. GitHub allows 60 requests an hour; after that, Patchino uses the last answer it got.
 
 ## What leaves your Mac
 

@@ -36,6 +36,11 @@ final class UpdateModel {
         didSet { UserDefaults.standard.set(handled, forKey: "handled") }
     }
 
+    /// App path -> the version the user doesn't want.
+    private(set) var skipped = UserDefaults.standard.dictionary(forKey: "skipped") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(skipped, forKey: "skipped") }
+    }
+
     var announcesNewVersions = UserDefaults.standard.bool(forKey: "announcesNewVersions") {
         didSet {
             UserDefaults.standard.set(announcesNewVersions, forKey: "announcesNewVersions")
@@ -57,6 +62,11 @@ final class UpdateModel {
     private var reportedAttacks = Set(UserDefaults.standard.stringArray(forKey: "reportedAttacks") ?? []) {
         didSet { UserDefaults.standard.set(reportedAttacks.sorted(), forKey: "reportedAttacks") }
     }
+    /// App path -> the versions Patchino has seen since the app fell behind, and when it first saw them.
+    var firstSeen = UserDefaults.standard.dictionary(forKey: "firstSeen") as? [String: [String: Date]] ?? [:] {
+        didSet { UserDefaults.standard.set(firstSeen, forKey: "firstSeen") }
+    }
+
     /// The app a clicked notification was about, until the list has shown it.
     var focus: AppRow.ID?
 
@@ -94,7 +104,7 @@ final class UpdateModel {
     func refresh() async {
         let installed = await Task.detached { InstalledApp.scan() }.value
         let new = needsCheck(lastCheck: lastCheck, now: Date(), known: rows.map(\.app), installed: installed) ? await check() : []
-        let due = automaticUpdates.filter { errors[$0.id] == nil && !isInUse($0.app) && !installing.contains($0.id) }
+        let due = automaticUpdates.filter { isSettled($0) && errors[$0.id] == nil && !isInUse($0.app) && !installing.contains($0.id) }
         await installAll(due)
         // Opened during the download: not a failure, wait for a later round.
         for row in due where isInUse(row.app) { errors[row.id] = nil }
@@ -129,11 +139,27 @@ final class UpdateModel {
         lastCheck = result.isComplete ? Date() : nil
         // Older versions say more than a list of errors.
         if result.isComplete || rows.isEmpty {
-            rows = result.rows.map(applyHandled)
+            rows = result.rows.map(applyChoices)
             errors = [:]
+            noteVersions()
         }
         isChecking = false
         return result.isComplete ? takeNewVersions() : []
+    }
+
+    /// An app whose source is unreachable for a while keeps its dates.
+    private func noteVersions() {
+        var seen = firstSeen.filter { id, _ in rows.contains { $0.id == id && $0.status != .current } }
+        for row in rows where row.status == .update {
+            let version = row.release?.version ?? ""
+            seen[row.id, default: [:]][version] = seen[row.id]?[version] ?? Date()
+        }
+        firstSeen = seen
+    }
+
+    /// A version that is broken, or that doesn't really come from its developer, is often found out within days.
+    private func isSettled(_ row: AppRow) -> Bool {
+        row.safety == .hole || Patchino.isSettled(row.release?.version ?? "", seen: firstSeen[row.id] ?? [:], now: Date())
     }
 
     /// Every version comes out of this once. Only a newer one counts, because an unreachable source can make an older one show up for a while.
@@ -210,6 +236,7 @@ final class UpdateModel {
             rows.removeAll { $0.id == row.id }
             automatic.remove(row.id)
             handled[row.id] = nil
+            skipped[row.id] = nil
         } catch {
             errors[row.id] = error.localizedDescription
         }
@@ -229,7 +256,7 @@ final class UpdateModel {
             handled[row.id] = handledKey(new)
             if row.app.isPatchino { needsRestart = true }
             if let index = rows.firstIndex(where: { $0.id == row.id }) {
-                rows[index] = applyHandled(new)
+                rows[index] = applyChoices(new)
                 rows[index].wasJustUpdated = true
             }
         } catch {
@@ -239,11 +266,27 @@ final class UpdateModel {
 
     private func handledKey(_ row: AppRow) -> String { "\(row.release?.version ?? "")|\(row.app.build ?? "")" }
 
-    private func applyHandled(_ row: AppRow) -> AppRow {
+    /// Takes away the updates that Patchino already installed and those the user skipped.
+    private func applyChoices(_ row: AppRow) -> AppRow {
         var row = row
         if row.status == .update, handled[row.id] == handledKey(row) { row.status = .current }
+        if row.status == .update, let version = skipped[row.id], row.isSkipped(version) { row.status = .skipped }
         return row
     }
+
+    func setSkipped(_ isSkipped: Bool, for row: AppRow) {
+        guard let index = rows.firstIndex(where: { $0.id == row.id }), [.update, .skipped].contains(rows[index].status), !installing.contains(row.id) else { return }
+        skipped[row.id] = isSkipped ? rows[index].release?.version : nil
+        rows[index].status = isSkipped ? .skipped : .update
+        errors[row.id] = nil
+    }
+}
+
+/// Three days old. Or the app has been behind for a week, because one with a new version every day would never be updated.
+func isSettled(_ version: String, seen: [String: Date], now: Date) -> Bool {
+    guard let first = seen[version], let behind = seen.values.min() else { return false }
+    let day = 24 * 60 * 60.0
+    return now.timeIntervalSince(first) >= 3 * day || now.timeIntervalSince(behind) >= 7 * day
 }
 
 /// Twice a day by the clock, so time asleep counts, and as soon as an app was added, removed or changed.

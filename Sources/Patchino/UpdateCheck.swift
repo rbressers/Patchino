@@ -1,7 +1,8 @@
 import Foundation
 
 enum Status: Int, Comparable, Sendable {
-    case update, failed, unknown, current
+    /// Skipped: there is an update, but the user doesn't want it.
+    case update, failed, unknown, current, skipped
     static func < (a: Status, b: Status) -> Bool { a.rawValue < b.rawValue }
 }
 
@@ -44,10 +45,11 @@ struct AppRow: Identifiable, Sendable {
     /// Apps with a known hole come first.
     var rank: Int { (safety == .hole || hadKnownHole ? 0 : 10) + order.rawValue }
     static let sortOrder = [KeyPathComparator(\AppRow.rank), KeyPathComparator(\AppRow.name, comparator: .localizedStandard)]
-    var order: Status { wasJustUpdated ? .update : status }
+    var order: Status { wasJustUpdated ? .update : status == .skipped ? .current : status }
     var id: String { app.url.path }
     var name: String { app.name }
     var installed: String { app.version ?? "–" }
+    func matches(_ search: String) -> Bool { search.isEmpty || name.localizedStandardContains(search) }
     var latest: String {
         switch status {
         case .current: wasJustUpdated ? "Updated" : "Up to date"
@@ -58,9 +60,11 @@ struct AppRow: Identifiable, Sendable {
             case .macAppStore, .iOSAppStore: "Not in App Store"
             case .other: "No source found"
             }
-        case .update: release.map { String($0.version.prefix { $0 != "," }) } ?? "–"
+        case .update: newest
+        case .skipped: "Skipped \(newest)"
         }
     }
+    var newest: String { release.map { String($0.version.prefix { $0 != "," }) } ?? "–" }
 
     /// Where a click on the name leads. The address can come from the feed of an app, so nothing but a web page:
     /// a link can also open a file or start an app.
@@ -84,6 +88,11 @@ struct AppRow: Identifiable, Sendable {
               let current = Version(app.version ?? "")?.numbers.first else { return false }
         if case .appStore = release?.route { return false }
         return new > current && new < 20
+    }
+
+    /// Whether this update is the version that was skipped. Of a new major version that is every release, or the next small fix would bring it back.
+    func isSkipped(_ version: String) -> Bool {
+        release?.version == version || (isMajorUpdate && Version(newest)?.numbers.first == Version(version)?.numbers.first)
     }
 
     init(app: InstalledApp, release: Release?, selfUpdating: Bool, homebrewToken: String? = nil, failed: Bool = false) {
@@ -262,6 +271,24 @@ func sparkleRelease(appcast: Data, needsPassword: Bool = false, macOS: Version =
             notes: notes?.isEmpty == false ? notes : nil, page: page.flatMap(URL.init(string:))))
     }
     return releases.max { $0.0 < $1.0 }?.1
+}
+
+/// Release notes as text with some style. They come from the internet, so nothing is loaded and only links to web pages stay.
+func readableNotes(_ notes: String) -> AttributedString {
+    var isCode = false
+    let lines = String(notes.prefix(10_000)).replacing(/(?s)<!--.*?-->/, with: "").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).compactMap { line -> String? in
+        if line.prefixMatch(of: /\s*(?:```|~~~)/) != nil { isCode.toggle(); return nil }
+        if isCode { return String(line) }
+        if line.wholeMatch(of: /\s*(?:-{3,}|\*{3,}|_{3,})\s*/) != nil { return "" }
+        // Without images and tags of a web page.
+        let line = String(line).replacing(/!\[[^\]]*\]\([^)]*\)|<\/?[a-z][^<>]*>/, with: "")
+        if let heading = line.wholeMatch(of: /\s*#{1,6}\s+(.+?)[\s#]*/)?.1 { return "**\(heading.replacing("**", with: ""))**" }
+        return line.replacing(/^(\s*)[*+-]\s+/) { "\($0.1)• " }
+    }
+    let text = lines.joined(separator: "\n").replacing(/\n\s*\n(\s*\n)+/, with: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    var result = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    for run in result.runs where run.link.map({ !["http", "https"].contains($0.scheme?.lowercased()) }) ?? false { result[run.range].link = nil }
+    return result
 }
 
 func electronRelease(manifest: Data, base: String, needsPassword: Bool = false) -> Release? {

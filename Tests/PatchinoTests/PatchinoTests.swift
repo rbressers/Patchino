@@ -386,6 +386,28 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(page.absoluteString == "https://github.com/owner/chess/releases/tag/v1")
 }
 
+@Test func keepsTheLastAnswerWhenGitHubRefuses() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app")))
+    func latest(_ version: String, in repo: String = "owner/chess", status: Int, json: String = "[]") async throws -> String? {
+        let catalog = try CaskCatalog(json: Data(#"[{"token":"chess","version":"\#(version)","url":"https://github.com/\#(repo)/releases/download/v1/Chess.dmg","artifacts":[{"app":["Chess.app"]}]}]"#.utf8))
+        // Every check has its own finder.
+        let finder = GitHubFinder(answers: folder) { (Data(json.utf8), HTTPURLResponse(url: $0.url!, statusCode: status, httpVersion: nil, headerFields: nil)!) }
+        return await finder.release(ofDisabled: try #require(catalog.cask(for: app)), for: app)?.version
+    }
+    let json = #"[{"tag_name":"v2.0","html_url":"https://x/2","prerelease":false,"assets":[]},{"tag_name":"v1.0","html_url":"https://x/1","prerelease":false,"assets":[]}]"#
+    #expect(try await latest("1.0", status: 403) == nil)
+    #expect(try await latest("1.0", status: 200, json: json) == "2.0")
+    #expect(try await latest("1.0", status: 403) == "2.0")
+    #expect(try await latest("1.0", status: 500) == "2.0")
+    // Not for a version that the old answer doesn't have, or for another repository.
+    #expect(try await latest("3.0", status: 403) == nil)
+    #expect(try await latest("1.0", in: "other/chess", status: 403) == nil)
+    // The repository is gone.
+    #expect(try await latest("1.0", status: 404) == nil)
+}
+
 @Test func recognizesTheInstalledVersionInAFileName() throws {
     let json = Data("""
     [{"tag_name":"0.100","html_url":"https://x/r","prerelease":false,"assets":[]},
@@ -429,6 +451,20 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(AppRow(app: app, release: nil, selfUpdating: false).page == nil)
 }
 
+@Test func findsAppsForIntelProcessors() async throws {
+    let app = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString).app"), code = app.appending(path: "Contents/MacOS/App")
+    defer { try? FileManager.default.removeItem(at: app) }
+    try FileManager.default.createDirectory(at: code.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try (["CFBundleExecutable": "App", "CFBundleIdentifier": "org.example.app"] as NSDictionary).write(to: app.appending(path: "Contents/Info.plist"))
+    #expect(InstalledApp(url: app)?.isIntelOnly == false)  // no code at all
+    try await run("/usr/bin/lipo", ["/usr/bin/true", "-thin", "x86_64", "-output", code.path])
+    #expect(InstalledApp(url: app)?.isIntelOnly == true)
+    // An update for both kinds of processors.
+    try FileManager.default.removeItem(at: code)
+    try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: code)
+    #expect(InstalledApp(url: app)?.isIntelOnly == false)
+}
+
 @Test func keepsAnUpdatedAppInPlace() throws {
     let app = try #require(InstalledApp(url: URL(filePath: "/System/Applications/Calculator.app")))
     var row = AppRow(app: app, release: nil, selfUpdating: false)
@@ -464,6 +500,16 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(needsCheck(lastCheck: now - hour, now: now, known: [chess, calculator], installed: [chess]))
 }
 
+@Test func knowsWhenAVersionHasSettled() {
+    let now = Date(), day = 24 * 3600.0
+    #expect(!isSettled("2.0", seen: [:], now: now))
+    #expect(!isSettled("2.0", seen: ["2.0": now - 2 * day], now: now))
+    #expect(isSettled("2.0", seen: ["2.0": now - 3 * day], now: now))
+    // A new version every day.
+    #expect(!isSettled("2.6", seen: ["2.0": now - 6 * day, "2.6": now], now: now))
+    #expect(isSettled("2.7", seen: ["2.0": now - 7 * day, "2.7": now], now: now))
+}
+
 @MainActor @Test func retriesAFailedCheckAndKeepsTheList() async {
     actor Source {
         var calls = 0
@@ -484,6 +530,12 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     await model.refresh()  // due again right away
     #expect(await source.calls == 3)
     #expect(!model.lastCheckFailed)
+}
+
+@Test func findsAppsByName() throws {
+    let row = AppRow(app: try #require(InstalledApp(url: URL(filePath: "/System/Applications/Chess.app"))), release: nil, selfUpdating: false)
+    #expect(["", "Chess", "hes", "CHÉSS"].allSatisfy(row.matches))
+    #expect(!row.matches("chest"))
 }
 
 @Test func describesUpdates() {
@@ -588,6 +640,50 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         return messages
     }
 
+    private func settle(_ version: String, _ apps: [InstalledApp], in model: UpdateModel) {
+        for app in apps { model.firstSeen[app.url.path] = [version: .distantPast] }
+    }
+
+    @Test func installsOnlyVersionsThatHaveSettled() async throws {
+        let app = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { try await log.install($0) }
+        let before = (model.automatic, model.firstSeen)
+        defer { (model.automatic, model.firstSeen) = before; try? FileManager.default.removeItem(at: app.url) }
+        model.automatic = [app.url.path]
+        await source.offer([(app, "1.1", unreachable)])
+        await model.refresh()
+        #expect(log.events.isEmpty)
+        // The date survives a restart and a source that is down for a while, but not an app that is up to date.
+        let seen = try #require(model.firstSeen[app.url.path])
+        #expect(seen.keys.sorted() == ["1.1"] && UpdateModel().firstSeen[app.url.path] == seen)
+        await source.offer([(app, "", unreachable)])
+        await model.refresh()
+        #expect(model.firstSeen[app.url.path] == seen)
+        await source.offer([(app, "1.0", unreachable)])
+        await model.refresh()
+        #expect(model.firstSeen[app.url.path] == nil)
+
+        // Anything the user starts goes ahead.
+        await source.offer([(app, "1.1", unreachable)])
+        await model.refresh()
+        #expect(model.bulkUpdates.count == 1 && log.events.isEmpty)
+        await model.update(model.bulkUpdates)
+        #expect(log.events == ["install \(app.name)"])
+    }
+
+    @Test func doesNotWaitWithAKnownHole() async throws {
+        let app = try makeApp(), log = Log()
+        var row = AppRow(app: app, release: Release(version: "1.1", route: unreachable, source: ""), selfUpdating: false)
+        row.holes = try entry(#"["0","1.1"]"#)
+        let found = CheckResult(rows: [row], isComplete: true)
+        let model = UpdateModel { found } install: { try await log.install($0) }
+        let before = (model.automatic, model.firstSeen)
+        defer { (model.automatic, model.firstSeen) = before; try? FileManager.default.removeItem(at: app.url) }
+        model.automatic = [app.url.path]
+        await model.refresh()
+        #expect(log.events == ["install \(app.name)"])
+    }
+
     @Test func failedAutomaticUpdateOnce() async throws {
         let app = try makeApp(), source = Source(), model = UpdateModel { await source.check() }
         let before = model.automatic
@@ -595,6 +691,8 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         await source.offer([(app, "1.1", unreachable)])
         #expect(await messages(model).isEmpty)  // not automatic
         model.automatic = [app.url.path]
+        #expect(await messages(model).isEmpty)  // too new
+        settle("1.1", [app], in: model)
         #expect(await messages(model).map(\.title) == ["\(app.name) could not be updated"])
         #expect(await messages(model).isEmpty)
     }
@@ -664,11 +762,40 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
 
         // Automatic: Patchino reports the result, in the same message. What it can't install is announced.
         restarted.automatic = [a.url.path, b.url.path]
+        settle("1.2", [b], in: restarted)
         await source.offer([(a, "1.4", page), (b, "1.2", unreachable)])
         let combined = await messages(restarted)
         #expect(combined.map(\.title) == ["\(b.name) could not be updated"])
         #expect(combined.first?.app == b.url.path)
         #expect(combined.first?.body.hasSuffix("\nNew: \(a.name) 1.4") == true)
+    }
+
+    @Test func skippedVersions() async throws {
+        let app = try makeApp(), id = app.url.path, source = Source(), model = UpdateModel { await source.check() }
+        let before = model.automatic
+        defer { model.automatic = before; model.announcesNewVersions = false; try? FileManager.default.removeItem(at: app.url) }
+        func latest(_ version: String, in model: UpdateModel) async throws -> String {
+            await source.offer([(app, version, unreachable)])
+            #expect(await messages(model).isEmpty)
+            return try #require(model.rows.first).latest
+        }
+        #expect(try await latest("1.1", in: model) == "1.1")
+        model.setSkipped(true, for: model.rows[0])
+        model.automatic = [id]
+        #expect(model.updateCount == 0 && model.bulkUpdates.isEmpty && model.rows[0].latest == "Skipped 1.1")
+        let restarted = UpdateModel { await source.check() }
+        #expect(try await latest("1.1", in: restarted) == "Skipped 1.1")
+        restarted.automatic = []
+        #expect(try await latest("1.2", in: restarted) == "1.2")
+        // All of a new major version, but not the next one.
+        #expect(try await latest("2.0", in: restarted) == "2.0")
+        restarted.setSkipped(true, for: restarted.rows[0])
+        #expect(try await latest("2.0.1", in: restarted) == "Skipped 2.0.1")
+        #expect(try await latest("1.3", in: restarted) == "1.3")
+        #expect(try await latest("3.0", in: restarted) == "3.0")
+        #expect(try await latest("2.1", in: restarted) == "Skipped 2.1")
+        restarted.setSkipped(false, for: restarted.rows[0])
+        #expect(restarted.updateCount == 1 && restarted.skipped[id] == nil)
     }
 
     @Test func attacksOnce() async throws {
@@ -691,6 +818,11 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(await messages(model) == [Message(title: "A security hole in \(app.name) is used in attacks", body: "\(app.name): update to 1.1", app: app.url.path)])
         #expect(await messages(model).isEmpty)
         #expect(await messages(UpdateModel { await source.check() }).isEmpty)
+        // A skipped version can be the one that helps.
+        model.setSkipped(true, for: model.rows[0])
+        try await source.add(entry(#""CVE-1":[["0","1.1"]],"CVE-3":[["0","1.1"]]"#))
+        #expect(await messages(model).map(\.body) == ["\(app.name): update to 1.1"])
+        model.setSkipped(false, for: model.rows[0])
         try await source.add(entry(#""CVE-1":[["0","1.1"]],"CVE-2":[["0","1.2"]]"#))
         #expect(await messages(model).map(\.body) == ["\(app.name): no update yet"])
     }
@@ -730,6 +862,7 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         model.restart = { log.events.append("restart") }
         let before = model.automatic
         defer { model.automatic = before; for app in [patchino, other] { try? FileManager.default.removeItem(at: app.url) } }
+        settle("1.1", [patchino, other], in: model)
         try await InstalledApp.$ownPath.withValue(patchino.url.path) { try await work(model, log, patchino, other) }
     }
 
@@ -743,6 +876,7 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         let before = model.automatic
         defer { model.automatic = before; try? FileManager.default.removeItem(at: app.url) }
         model.automatic = [row.id]
+        settle("1.1", [app], in: model)
         await model.refresh()
         await model.update(model.bulkUpdates)
         await model.update([row], mayQuit: true)

@@ -111,6 +111,20 @@ private let download = Route.download(URL(string: "https://localhost:1/x.zip")!,
         }
     }
 
+    @Test func leavesASkippedVersionAlone() async throws {
+        let row = try makeRow(), installs = Installs()
+        let model = UpdateModel { CheckResult(rows: [row], isComplete: true) } install: { await installs.add($0) }
+        defer { model.setSkipped(false, for: row) }
+        await model.check()
+        model.setSkipped(true, for: row)
+        let server = AgentServer(model: model)
+        let app = try #require((try await call("list_apps", ["show": "all"], on: server).json["apps"] as? [[String: Any]])?.first)
+        #expect(app["state"] as? String == "update_skipped_by_user" && app["latest"] == nil)
+        let refused = try #require((try await call("update_apps", ["ids": [row.id]], on: server).json["not_started"] as? [[String: Any]])?.first)
+        #expect(refused["reason"] as? String == "do nothing, the user skipped this version")
+        #expect(await installs.started.isEmpty)
+    }
+
     @Test func givesReleaseNotes() async throws {
         let short = try makeRow(notes: "Fixes a crash"), long = try makeRow(notes: String(repeating: "x", count: 20_000)), none = try makeRow()
         let server = await server([short, long, none])
@@ -162,6 +176,19 @@ private let download = Route.download(URL(string: "https://localhost:1/x.zip")!,
     #expect(try gitHubRelease(json: json, installed: nil)?.notes == "Faster")
     #expect(gitHubReleasePage(download: URL(string: "https://github.com/a/b/releases/download/v2.0/b.dmg")!)?.absoluteString == "https://github.com/a/b/releases/tag/v2.0")
     #expect(gitHubReleasePage(download: URL(string: "https://example.com/b.dmg")!) == nil)
+}
+
+@Test func makesReleaseNotesReadable() {
+    func text(_ notes: String) -> String { String(readableNotes(notes).characters) }
+    #expect(text("## What's Changed ##\r\n\r\n\r\n\r\n* Fix **one** by @me\r\n  - `List<String>` & more\r\n") == "What's Changed\n\n• Fix one by @me\n  • List<String> & more")
+    #expect(text("<!-- made by\na tool -->\n<details><summary>More</summary>\n![screen](https://x/a.png)Faster</details>") == "More\nFaster")
+    #expect(text("```\n# not a heading\n* x\n```") == "# not a heading\n* x")
+    #expect(text("New\n\n---\n\nOld") == "New\n\nOld")
+    #expect(text("") == "" && text("<img src='https://x/a.png'>") == "")
+    #expect(readableNotes("# Big").runs.first?.inlinePresentationIntent == .stronglyEmphasized)
+    let links = readableNotes("[a](https://x/a) [b](file:///Applications) [c](notes.html) [d](ssh://x)").runs.compactMap(\.link?.absoluteString)
+    #expect(links == ["https://x/a"])
+    #expect(readableNotes(String(repeating: "* line\n", count: 20_000)).characters.count <= 10_000)
 }
 
 /// One broken feed would hold up the check of all apps.
