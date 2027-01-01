@@ -37,7 +37,7 @@ struct PatchinoApp: App {
 }
 
 enum Filter: String, CaseIterable {
-    case all = "All", updates = "Updates", selfUpdating = "Self-updating", unknown = "Unknown version"
+    case all = "All", updates = "Updates", selfUpdating = "Self-updating", unknown = "Unknown version", intelOnly = "Intel apps"
 
     var symbol: String {
         switch self {
@@ -45,6 +45,7 @@ enum Filter: String, CaseIterable {
         case .updates: "arrow.down.circle"
         case .selfUpdating: "arrow.clockwise"
         case .unknown: "questionmark.circle"
+        case .intelOnly: "cpu"
         }
     }
 
@@ -54,8 +55,11 @@ enum Filter: String, CaseIterable {
         case .updates: row.order == .update
         case .selfUpdating: row.selfUpdating
         case .unknown: row.status == .failed || (row.status == .unknown && row.app.origin != .apple)
+        case .intelOnly: row.app.isIntelOnly
         }
     }
+
+    var help: String { self == .intelOnly ? "Made for Macs with an Intel processor. macOS 27 is the last version that runs these apps, apart from some old games." : "" }
 }
 
 struct AppList: View {
@@ -63,12 +67,13 @@ struct AppList: View {
     @State private var filter = Filter.all
     @State private var selection: AppRow.ID?
     @State private var removal: AppRow?
+    @State private var search = ""
 
     var body: some View {
         NavigationSplitView {
             List(selection: $filter) {
-                ForEach(Filter.allCases, id: \.self) { filter in
-                    Label(filter.rawValue, systemImage: filter.symbol).badge(model.rows.count(where: filter.includes))
+                ForEach(Filter.allCases.filter { $0 != .intelOnly || $0 == filter || model.rows.contains(where: $0.includes) }, id: \.self) { filter in
+                    Label(filter.rawValue, systemImage: filter.symbol).badge(model.rows.count(where: filter.includes)).help(filter.help)
                 }
             }
             .toolbar(removing: .sidebarToggle)
@@ -84,6 +89,7 @@ struct AppList: View {
             apps.task(id: model.rows.isEmpty ? nil : model.focus) {
                 guard let id = model.focus, let row = model.rows.first(where: { $0.id == id }) else { return }
                 filter = Filter.updates.includes(row) ? .updates : .all
+                search = ""
                 selection = id
                 // The list has to show the filtered rows first, and guesses the height of rows it never drew, so one time ends up short.
                 for _ in 1...4 {
@@ -96,7 +102,7 @@ struct AppList: View {
     }
 
     private var apps: some View {
-        let rows = model.rows.filter(filter.includes).sorted(using: AppRow.sortOrder)
+        let rows = model.rows.filter { filter.includes($0) && $0.matches(search) }.sorted(using: AppRow.sortOrder)
         let updates = rows.filter(Filter.updates.includes), others = rows.filter { !Filter.updates.includes($0) }
         return List(selection: $selection) {
             if updates.isEmpty || others.isEmpty {
@@ -108,6 +114,7 @@ struct AppList: View {
         }
         .listStyle(.inset)
         .contextMenu(forSelectionType: AppRow.ID.self) { ids in
+            if let row = model.rows.first(where: { $0.id == ids.first }) { SkipButton(row: row, model: model) }
             Button("Remove…", role: .destructive) { removal = removable(ids.first) }.disabled(removable(ids.first) == nil)
         }
         .onDeleteCommand { removal = removable(selection) }
@@ -117,7 +124,11 @@ struct AppList: View {
         } message: { row in
             Text(removalMessage(row))
         }
-        .overlay { if model.isChecking && model.rows.isEmpty { ProgressView("Checking apps…") } }
+        .overlay {
+            if model.isChecking && model.rows.isEmpty { ProgressView("Checking apps…") }
+            else if rows.isEmpty && !search.isEmpty { ContentUnavailableView.search(text: search) }
+        }
+        .searchable(text: $search)
         .navigationSubtitle("\(model.statusText), \(model.rows.count) apps")
         .toolbar {
             ToolbarItemGroup {
@@ -165,7 +176,7 @@ struct AppList: View {
             if row.isAutomatable, !row.selfUpdating || row.status == .update || model.isAutomatic(row) {
                 Toggle("Let Patchino update \(row.name) automatically", isOn: automatic(row))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    .help("Let Patchino update this app automatically")
+                    .help("Let Patchino update this app automatically, once a new version is three days old")
                     .frame(width: 40)
             } else {
                 Color.clear.frame(width: 40, height: 1)

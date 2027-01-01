@@ -5,6 +5,13 @@ import Foundation
 actor GitHubFinder {
     private struct Limited: Error {}
     private var limited: Set<String> = []
+    private let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// The last answer about each repository.
+    private let answers: URL
+
+    init(answers: URL = .cachesDirectory.appending(path: "Patchino/GitHub"), load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }) {
+        (self.answers, self.load) = (answers, load)
+    }
 
     func release(for app: InstalledApp) async -> Release? {
         guard let installed = app.version.flatMap(Version.init), !app.bundleID.isEmpty else { return nil }
@@ -62,14 +69,25 @@ actor GitHubFinder {
     }
 
     private func release(of repo: String, for app: InstalledApp, provenBy installed: Version?) async throws -> Release? {
-        guard let data = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=100")!, quota: "core") else { return nil }
-        return try gitHubRelease(json: data, installed: installed, needsPassword: app.isOwnedByRoot)
+        let answer = answers.appending(path: repo.replacing("/", with: " ") + ".json")
+        do {
+            guard let data = try await get(URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=100")!, quota: "core"),
+                  let release = try gitHubRelease(json: data, installed: installed, needsPassword: app.isOwnedByRoot) else { return nil }
+            try? FileManager.default.createDirectory(at: answers, withIntermediateDirectories: true)
+            try? data.write(to: answer, options: .atomic)
+            return release
+        } catch {
+            // An old answer can lack the installed version, so without a release it says nothing about the repository.
+            guard let data = try? Data(contentsOf: answer),
+                  let release = try? gitHubRelease(json: data, installed: installed, needsPassword: app.isOwnedByRoot) else { throw error }
+            return release
+        }
     }
 
     /// nil when GitHub doesn't know the address.
     private func get(_ url: URL, quota: String) async throws -> Data? {
         guard !limited.contains(quota) else { throw Limited() }
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 30))
+        let (data, response) = try await load(URLRequest(url: url, timeoutInterval: 30))
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: return data
         case 403, 429:

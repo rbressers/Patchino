@@ -197,6 +197,7 @@ struct AgentServer {
         return switch row.status {
         case .update: "update_available"
         case .current: "up_to_date"
+        case .skipped: "update_skipped_by_user"
         case .failed: "source_unreachable"
         case .unknown: row.app.origin == .apple ? "updated_with_macos" : "no_source_for_updates"
         }
@@ -206,6 +207,7 @@ struct AgentServer {
     /// an agent may do what "Update All" does, and the rest takes a click of the user.
     private func obstacle(_ row: AppRow) -> String? {
         if model.installing.contains(row.id) { return "wait, it is being updated" }
+        if row.status == .skipped { return "do nothing, the user skipped this version" }
         guard row.status == .update else { return "do nothing, there is no update" }
         if row.app.isPatchino { return "update Patchino in its own window" }
         if row.isMajorUpdate { return "start it in Patchino, because a new major version can need a new license" }

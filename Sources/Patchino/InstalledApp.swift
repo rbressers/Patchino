@@ -11,6 +11,8 @@ struct InstalledApp: Sendable {
     let origin: Origin
     let sparkleFeed: URL?
     let gitHubRepo: String?
+    /// Needs Rosetta, which macOS 28 no longer has for apps.
+    let isIntelOnly: Bool
 
     init?(url: URL) {
         let files = FileManager.default
@@ -28,6 +30,9 @@ struct InstalledApp: Sendable {
         sparkleFeed = feed.flatMap(URL.init(string:))
         gitHubRepo = (try? String(contentsOf: url.appending(path: "Contents/Resources/app-update.yml"), encoding: .utf8))
             .flatMap(gitHubRepo(updateConfig:))
+        // Not through Bundle, which remembers the answer from before an update.
+        let processors = CFBundleCopyExecutableArchitecturesForURL(url as CFURL) as? [Int] ?? []
+        isIntelOnly = processors.contains(NSBundleExecutableArchitectureX86_64) && !processors.contains(NSBundleExecutableArchitectureARM64)
         origin = if isIOS { .iOSAppStore }
             else if files.fileExists(atPath: url.appending(path: "Contents/_MASReceipt").path) { .macAppStore }
             else if bundleID.hasPrefix("com.apple.") { .apple }
