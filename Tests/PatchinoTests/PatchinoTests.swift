@@ -572,10 +572,10 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
     private let page = Route.website(URL(string: "https://localhost:1")!)
     private let unreachable = Route.download(URL(string: "https://localhost:1/x.zip")!, sha256: nil, needsPassword: false)
 
-    private func makeApp() throws -> InstalledApp {
+    private func makeApp(bundleID: String = "com.example.patchino-test") throws -> InstalledApp {
         let app = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString).app")
         try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
-        let info: NSDictionary = ["CFBundleIdentifier": "com.example.patchino-test", "CFBundleShortVersionString": "1.0"]
+        let info: NSDictionary = ["CFBundleIdentifier": bundleID, "CFBundleShortVersionString": "1.0"]
         try info.write(to: app.appending(path: "Contents/Info.plist"))
         return try #require(InstalledApp(url: app))
     }
@@ -597,6 +597,41 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         model.automatic = [app.url.path]
         #expect(await messages(model).map(\.title) == ["\(app.name) could not be updated"])
         #expect(await messages(model).isEmpty)
+    }
+
+    @Test func appsThatStayOpenOnce() async throws {
+        // The Dock is always open.
+        let open = try makeApp(bundleID: "com.apple.dock"), closed = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { try await log.install($0) }
+        let before = (model.automatic, model.waiting), id = open.url.path
+        defer { (model.automatic, model.waiting) = before; for app in [open, closed] { try? FileManager.default.removeItem(at: app.url) } }
+        await source.offer([(open, "1.1", unreachable)])
+        #expect(await messages(model).isEmpty && model.waiting.isEmpty)  // not automatic
+        model.automatic = [id, closed.url.path]
+        #expect(await messages(model).isEmpty)
+        let since = try #require(model.waiting[id])
+        #expect(UpdateModel().waiting[id] == since)  // survives a restart
+        await source.offer([(open, "1.2", unreachable)])
+        #expect(await messages(model).isEmpty && model.waiting[id] == since)
+
+        model.waiting[id] = Date() - 3 * 24 * 3600
+        await source.offer([(open, "1.2", unreachable)], isComplete: false)
+        #expect(await messages(UpdateModel { await source.check() }).isEmpty)  // offline
+        await source.offer([(open, "1.2", unreachable), (closed, "1.1", unreachable)])
+        let told = await messages(model)
+        #expect(told.last == Message(title: "\(open.name) can't be updated while it is open", body: "\(open.name) 1.2", app: id, updates: [id]))
+        #expect(told.count == 2 && log.events == ["install \(closed.name)"])
+        #expect(await messages(model).isEmpty)
+
+        // The button tells how it went.
+        log.failure = InstallError("Quit it first")
+        model.notify = { log.events.append($0.title) }
+        await model.updateWaiting([id])
+        log.failure = nil
+        await model.updateWaiting([id])
+        #expect(log.events.dropFirst() == ["install \(open.name)", "\(open.name) could not be updated", "install \(open.name)", "\(open.name) was updated"])
+        await source.offer([(try #require(InstalledApp(url: open.url)), "1.1", unreachable)])
+        #expect(await messages(model).isEmpty && model.waiting.isEmpty)
     }
 
     @Test func newVersionsOnce() async throws {

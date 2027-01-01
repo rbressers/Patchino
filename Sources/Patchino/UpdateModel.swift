@@ -48,6 +48,11 @@ final class UpdateModel {
     private var announced = UserDefaults.standard.dictionary(forKey: "announced") as? [String: String] {
         didSet { UserDefaults.standard.set(announced, forKey: "announced") }
     }
+    /// App path -> since when an automatic update waits for the user to quit the app. Distant future once the user was told.
+    var waiting = UserDefaults.standard.dictionary(forKey: "waiting") as? [String: Date] ?? [:] {
+        didSet { UserDefaults.standard.set(waiting, forKey: "waiting") }
+    }
+
     /// "app path|CVE" of holes used in attacks that were already reported.
     private var reportedAttacks = Set(UserDefaults.standard.stringArray(forKey: "reportedAttacks") ?? []) {
         didSet { UserDefaults.standard.set(reportedAttacks.sorted(), forKey: "reportedAttacks") }
@@ -102,6 +107,7 @@ final class UpdateModel {
             message.app = (failed + updated + new).first?.id
             notify(message)
         }
+        if let message = waitingMessage(takeWaiting()) { notify(message) }
         // After the automatic updates, because those may have closed the hole.
         let attacked = rows.filter { row in row.attacks.contains { !reportedAttacks.contains("\(row.id)|\($0)") } }
         if let message = attackMessage(attacked) {
@@ -141,6 +147,32 @@ final class UpdateModel {
         // Automatic updates are reported once they are installed.
         let unattended = Set(automaticUpdates.map(\.id))
         return isFirst ? [] : new.filter { !unattended.contains($0.id) }
+    }
+
+    /// Apps that were open at every round for three days. Each comes out of this once, until it is updated.
+    private func takeWaiting() -> [AppRow] {
+        // Without a complete check, the list has no updates.
+        guard lastCheck != nil else { return [] }
+        let open = automaticUpdates.filter { !$0.app.isPatchino && isInUse($0.app) }
+        let since = open.map { ($0.id, waiting[$0.id] ?? Date()) }
+        let late = Set(since.filter { $0.1.timeIntervalSinceNow <= -3 * 24 * 60 * 60 }.map(\.0))
+        waiting = Dictionary(uniqueKeysWithValues: since.map { ($0.0, late.contains($0.0) ? .distantFuture : $0.1) })
+        return open.filter { late.contains($0.id) }
+    }
+
+    /// For the button in a notification, which shows nothing by itself.
+    func updateWaiting(_ ids: [AppRow.ID]) async {
+        // The click may have started Patchino.
+        while isChecking || (lastCheck == nil && !lastCheckFailed) { try? await Task.sleep(for: .milliseconds(200)) }
+        let updates = rows.filter { ids.contains($0.id) && $0.status == .update }
+        await update(updates, mayQuit: true)
+        let results = rows.filter { row in updates.contains { $0.id == row.id } }
+        if var message = updateMessage(
+            updated: results.filter(\.wasJustUpdated).map { ($0.name, $0.installed) },
+            failed: results.compactMap { row in errors[row.id].map { (row.name, $0) } }, new: []) {
+            message.app = results.first { errors[$0.id] != nil }?.id ?? results.first?.id
+            notify(message)
+        }
     }
 
     /// For updates the user asks for.
