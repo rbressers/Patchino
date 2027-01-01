@@ -230,7 +230,11 @@ struct VersionLine: View {
                 if row.wasJustUpdated {
                     Text("Updated to \(row.installed)").foregroundStyle(.green)
                 } else if row.status == .update {
-                    Text("\(row.installed) → \(Text(row.latest).fontWeight(.semibold).foregroundStyle(latest))").help(row.release?.source ?? "")
+                    HStack(spacing: 0) {
+                        Text("\(row.installed) → ")
+                        NewVersion(row: row).fontWeight(.semibold).foregroundStyle(latest)
+                    }
+                    .help(row.release?.source ?? "")
                 } else {
                     Text(row.installed)
                 }
@@ -241,6 +245,42 @@ struct VersionLine: View {
 
     /// The accent color can't be read on a selected row, which has the same color.
     private var latest: AnyShapeStyle { prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint) }
+}
+
+/// Shows what is new. Only looks like a link under the pointer, as the name of an app.
+struct NewVersion: View {
+    let row: AppRow
+    @State private var isHovered = false
+    @State private var showsNotes = false
+
+    var body: some View {
+        if let notes = row.release?.notes.map(readableNotes), !notes.characters.isEmpty {
+            Button { showsNotes = true } label: { Text(row.latest).underline(isHovered) }
+                .buttonStyle(.plain).pointerStyle(.link).onHover { isHovered = $0 }
+                .accessibilityLabel("What's new in \(row.latest)")
+                .popover(isPresented: $showsNotes, arrowEdge: .bottom) { ReleaseNotes(row: row, notes: notes) }
+        } else {
+            Text(row.latest)
+        }
+    }
+}
+
+struct ReleaseNotes: View {
+    let row: AppRow
+    let notes: AttributedString
+
+    var body: some View {
+        let text = Text(notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(row.name) \(row.latest)").font(.headline)
+            // As high as the text, up to a limit.
+            ViewThatFits(in: .vertical) { text; ScrollView { text } }
+            if let page = row.page { Link("Open Page", destination: page) }
+        }
+        .padding(16)
+        .frame(width: 380)
+        .frame(maxHeight: 400)
+    }
 }
 
 struct SafetyShield: View {

@@ -164,6 +164,19 @@ private let download = Route.download(URL(string: "https://localhost:1/x.zip")!,
     #expect(gitHubReleasePage(download: URL(string: "https://example.com/b.dmg")!) == nil)
 }
 
+@Test func makesReleaseNotesReadable() {
+    func text(_ notes: String) -> String { String(readableNotes(notes).characters) }
+    #expect(text("## What's Changed ##\r\n\r\n\r\n\r\n* Fix **one** by @me\r\n  - `List<String>` & more\r\n") == "What's Changed\n\n• Fix one by @me\n  • List<String> & more")
+    #expect(text("<!-- made by\na tool -->\n<details><summary>More</summary>\n![screen](https://x/a.png)Faster</details>") == "More\nFaster")
+    #expect(text("```\n# not a heading\n* x\n```") == "# not a heading\n* x")
+    #expect(text("New\n\n---\n\nOld") == "New\n\nOld")
+    #expect(text("") == "" && text("<img src='https://x/a.png'>") == "")
+    #expect(readableNotes("# Big").runs.first?.inlinePresentationIntent == .stronglyEmphasized)
+    let links = readableNotes("[a](https://x/a) [b](file:///Applications) [c](notes.html) [d](ssh://x)").runs.compactMap(\.link?.absoluteString)
+    #expect(links == ["https://x/a"])
+    #expect(readableNotes(String(repeating: "* line\n", count: 20_000)).characters.count <= 10_000)
+}
+
 /// One broken feed would hold up the check of all apps.
 @Test(arguments: ["<style>", "<", "<a "]) func readsNotesWithTagsThatAreNotClosed(tag: String) throws {
     let feed = Data("<rss><channel><item><shortVersionString>2.0</shortVersionString><description><![CDATA[\(String(repeating: tag, count: 20_000))]]></description></item></channel></rss>".utf8)

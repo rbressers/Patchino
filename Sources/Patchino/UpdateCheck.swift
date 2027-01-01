@@ -264,6 +264,24 @@ func sparkleRelease(appcast: Data, needsPassword: Bool = false, macOS: Version =
     return releases.max { $0.0 < $1.0 }?.1
 }
 
+/// Release notes as text with some style. They come from the internet, so nothing is loaded and only links to web pages stay.
+func readableNotes(_ notes: String) -> AttributedString {
+    var isCode = false
+    let lines = String(notes.prefix(10_000)).replacing(/(?s)<!--.*?-->/, with: "").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).compactMap { line -> String? in
+        if line.prefixMatch(of: /\s*(?:```|~~~)/) != nil { isCode.toggle(); return nil }
+        if isCode { return String(line) }
+        if line.wholeMatch(of: /\s*(?:-{3,}|\*{3,}|_{3,})\s*/) != nil { return "" }
+        // Without images and tags of a web page.
+        let line = String(line).replacing(/!\[[^\]]*\]\([^)]*\)|<\/?[a-z][^<>]*>/, with: "")
+        if let heading = line.wholeMatch(of: /\s*#{1,6}\s+(.+?)[\s#]*/)?.1 { return "**\(heading.replacing("**", with: ""))**" }
+        return line.replacing(/^(\s*)[*+-]\s+/) { "\($0.1)• " }
+    }
+    let text = lines.joined(separator: "\n").replacing(/\n\s*\n(\s*\n)+/, with: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    var result = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    for run in result.runs where run.link.map({ !["http", "https"].contains($0.scheme?.lowercased()) }) ?? false { result[run.range].link = nil }
+    return result
+}
+
 func electronRelease(manifest: Data, base: String, needsPassword: Bool = false) -> Release? {
     let yaml = String(decoding: manifest, as: UTF8.self)
     guard let version = yaml.firstMatch(of: /(?m)^version: *(\S+)/)?.1 else { return nil }
