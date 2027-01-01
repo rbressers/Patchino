@@ -179,7 +179,7 @@ final class UpdateModel {
     private func takeWaiting() -> [AppRow] {
         // Without a complete check, the list has no updates.
         guard lastCheck != nil else { return [] }
-        let open = automaticUpdates.filter { !$0.app.isPatchino && isInUse($0.app) }
+        let open = automaticUpdates.filter { isSettled($0) && !$0.app.isPatchino && isInUse($0.app) }
         let since = open.map { ($0.id, waiting[$0.id] ?? Date()) }
         let late = Set(since.filter { $0.1.timeIntervalSinceNow <= -3 * 24 * 60 * 60 }.map(\.0))
         waiting = Dictionary(uniqueKeysWithValues: since.map { ($0.0, late.contains($0.0) ? .distantFuture : $0.1) })

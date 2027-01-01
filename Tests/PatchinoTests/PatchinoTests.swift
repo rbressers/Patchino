@@ -706,6 +706,8 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         await source.offer([(open, "1.1", unreachable)])
         #expect(await messages(model).isEmpty && model.waiting.isEmpty)  // not automatic
         model.automatic = [id, closed.url.path]
+        #expect(await messages(model).isEmpty && model.waiting.isEmpty)  // too new
+        for app in [open, closed] { model.firstSeen[app.url.path] = ["1.0.1": .distantPast] }
         #expect(await messages(model).isEmpty)
         let since = try #require(model.waiting[id])
         #expect(UpdateModel().waiting[id] == since)  // survives a restart
@@ -716,6 +718,7 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         await source.offer([(open, "1.2", unreachable)], isComplete: false)
         #expect(await messages(UpdateModel { await source.check() }).isEmpty)  // offline
         await source.offer([(open, "1.2", unreachable), (closed, "1.1", unreachable)])
+        model.firstSeen[closed.url.path] = ["1.0.1": .distantPast]
         let told = await messages(model)
         #expect(told.last == Message(title: "\(open.name) can't be updated while it is open", body: "\(open.name) 1.2", app: id, updates: [id]))
         #expect(told.count == 2 && log.events == ["install \(closed.name)"])
