@@ -30,6 +30,7 @@ struct CaskCatalog: Sendable {
         // Entries describe the newest macOS; "variations" says what differs on an older one, often the last version that still runs there.
         // shortcut: later macOS versions use the entry as is, add their name when an app differs there
         let variation = [15: "arm64_sequoia", 26: "arm64_tahoe", 27: "arm64_golden_gate"][macOS.numbers[0]] ?? ""
+        var originalFiles: [String: [Cask]] = [:]
         for var entry in entries {
             if let changes = (entry["variations"] as? [String: [String: Any]])?[variation] { entry.merge(changes) { $1 } }
             // shortcut: beta casks (token@beta) are ignored, match on installed channel if you start running betas
@@ -56,6 +57,10 @@ struct CaskCatalog: Sendable {
                 if artifact["app"] != nil {
                     let target = artifact["target"].map(strings) ?? strings(in: artifact["app"]!)
                     files.formUnion(target.map(lastComponent))
+                    // Homebrew renames some apps. Installed by hand, they keep the name the developer gave them.
+                    if artifact["target"] != nil, let original = (artifact["app"] as? [Any])?.first as? String {
+                        originalFiles[lastComponent(original), default: []].append(cask)
+                    }
                 }
                 // pkg casks don't list their app, but their cleanup rules name its path or identifier.
                 for text in strings(in: [artifact["uninstall"], artifact["zap"]].compactMap { $0 }) {
@@ -71,6 +76,8 @@ struct CaskCatalog: Sendable {
             guard cask.installsPackage else { continue }
             for name in cask.names { byName[name, default: []].append(cask) }
         }
+        // Only when it can't be another app: several casks rename "Eclipse.app".
+        for (file, casks) in originalFiles where byAppFile[file] == nil && casks.count == 1 { byAppFile[file] = casks }
     }
 
     func cask(for app: InstalledApp) -> Cask? {

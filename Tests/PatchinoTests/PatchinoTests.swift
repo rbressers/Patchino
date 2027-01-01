@@ -32,14 +32,42 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
      {"token":"office","version":"16","name":["Microsoft Office"],"artifacts":[{"uninstall":[{"delete":["/Applications/Microsoft Excel.app"]}]}]},
      {"token":"microsoft-excel","version":"16","name":["Microsoft Excel"],"artifacts":[{"zap":[{"trash":["~/Library/Preferences/com.microsoft.Excel.plist"]}]}]},
      {"token":"zoom","version":"7","name":["Zoom"],"artifacts":[{"uninstall":[{"delete":["/Applications/zoom.us.app"]}]}]},
+     {"token":"bitcoin-core","version":"32","name":["Bitcoin Core"],"artifacts":[{"app":["Bitcoin-Qt.app",{"target":"Bitcoin Core.app"}],"target":"/Applications/Bitcoin Core.app"}]},
+     {"token":"eclipse-java","version":"4","name":["Eclipse for Java"],"artifacts":[{"app":["Eclipse.app",{"target":"Eclipse Java.app"}],"target":"/Applications/Eclipse Java.app"}]},
+     {"token":"eclipse-php","version":"4","name":["Eclipse for PHP"],"artifacts":[{"app":["Eclipse.app",{"target":"Eclipse PHP.app"}],"target":"/Applications/Eclipse PHP.app"}]},
      {"token":"hermes-desktop","version":"1.1","name":["Hermes Agent Desktop"],"artifacts":[{"app":["Hermes Agent.app"],"target":"/Applications/Hermes Agent.app"},{"zap":[{"trash":["~/Library/Preferences/com.nousresearch.hermes.plist"]}]}]}]
     """.utf8))
     #expect(catalog.cask(appFile: "Telegram.app", bundleID: "")?.token == "telegram")
     #expect(catalog.cask(appFile: "Telegram Desktop.app", bundleID: "")?.token == "telegram-desktop")
+    #expect(catalog.cask(appFile: "Bitcoin Core.app", bundleID: "")?.token == "bitcoin-core")
+    #expect(catalog.cask(appFile: "Bitcoin-Qt.app", bundleID: "")?.token == "bitcoin-core")
+    #expect(catalog.cask(appFile: "Eclipse.app", bundleID: "") == nil)
     #expect(catalog.cask(appFile: "Microsoft Excel.app", bundleID: "com.microsoft.Excel")?.token == "microsoft-excel")
     #expect(catalog.cask(appFile: "zoom.us.app", bundleID: "us.zoom.xos")?.token == "zoom")
     #expect(catalog.cask(appFile: "Hermes.app", bundleID: "com.nousresearch.hermes") == nil)
     #expect(catalog.cask(appFile: "Unknown.app", bundleID: "com.example.unknown") == nil)
+}
+
+@Test func findsAppsThatWereReplacedInTheAppStore() throws {
+    func app(_ name: String, _ bundleID: String) throws -> InstalledApp {
+        let app = FileManager.default.temporaryDirectory.appending(path: "PatchinoTest-\(UUID().uuidString)/\(name).app")
+        try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
+        try (["CFBundleIdentifier": bundleID, "CFBundleShortVersionString": "14.5"] as NSDictionary).write(to: app.appending(path: "Contents/Info.plist"))
+        return try #require(InstalledApp(url: app))
+    }
+    let old = try app("Keynote", "com.apple.iWork.Keynote"), new = try app("Keynote Creator Studio", "com.apple.Keynote"), other = try app("Slides", "com.apple.iWork.Keynote")
+    defer { for app in [old, new, other] { try? FileManager.default.removeItem(at: app.url.deletingLastPathComponent()) } }
+    let json = Data("""
+    {"results":[{"bundleId":"com.apple.Keynote","version":"16.0","trackName":"Keynote: Design Presentations","trackViewUrl":"https://apps.apple.com/app/id1","minimumOsVersion":"26.0"}]}
+    """.utf8)
+    func latest(_ apps: [InstalledApp], macOS: String = "26.1") throws -> [String: String] {
+        try appStoreReleases(json: json, for: apps, macOS: Version(macOS)!).mapValues(\.version)
+    }
+    #expect(try latest([old]) == ["com.apple.iWork.Keynote": "16.0"])
+    #expect(try latest([old, new]) == ["com.apple.Keynote": "16.0"])  // already has the successor
+    #expect(try latest([old], macOS: "15.7").isEmpty)
+    #expect(try latest([other]).isEmpty)
+    #expect(shortened("com.apple.Keynote") == nil)
 }
 
 @Test func readsSparkleFeed() throws {
@@ -341,12 +369,26 @@ func comparesVersions(latest: String, installed: String, build: String?, expecte
     #expect(page.absoluteString == "https://github.com/owner/chess/releases/tag/v1")
 }
 
+@Test func recognizesTheInstalledVersionInAFileName() throws {
+    let json = Data("""
+    [{"tag_name":"0.100","html_url":"https://x/r","prerelease":false,"assets":[]},
+     {"tag_name":"0.9","html_url":"https://x/o","prerelease":false,"assets":[
+        {"name":"app-0.90.r7758.dmg","browser_download_url":"https://x/m","digest":null},
+        {"name":"app-0.91-win64.zip","browser_download_url":"https://x/w","digest":null}]}]
+    """.utf8)
+    #expect(try gitHubRelease(json: json, installed: Version("0.90 r7758"))?.version == "0.100")
+    #expect(try gitHubRelease(json: json, installed: Version("0.91")) == nil)
+}
+
 @Test func findsRepositoryCandidates() {
     #expect(gitHubRepo(download: URL(string: "https://github.com/owner/app/releases/download/v1/App.dmg")!) == "owner/app")
     #expect(gitHubRepo(download: URL(string: "https://example.com/owner/app/App.dmg")!) == nil)
     #expect(gitHubRepo(bundleID: "com.garethgeorge.backrest") == "garethgeorge/backrest")
     #expect(gitHubRepo(bundleID: "io.github.owner.app") == "owner/app")
     #expect(gitHubRepo(bundleID: "com.single") == nil)
+    let found = ["fork/qelectrotech", "someone/qelectrotech-symbols", "other/qelectrotechfree", "qelectrotech/qelectrotech-source-mirror", "a/b-qelectrotech", "third/qelectrotech"]
+    #expect(likelyRepos(found, named: "QElectroTech") == ["qelectrotech/qelectrotech-source-mirror", "fork/qelectrotech", "third/qelectrotech"])
+    #expect(likelyRepos(["a/background-music-releases", "b/BackgroundMusicFree"], named: "Background Music") == ["a/background-music-releases"])
     let code = Data("x\0https://github.com/lib/other\0https://github.com/kyleneideck/BackgroundMusic/issues\0".utf8)
     #expect(gitHubLinks(in: code, named: "Background Music") == ["kyleneideck/BackgroundMusic"])
 }

@@ -52,14 +52,13 @@ actor GitHubFinder {
 
     private func searchCandidates(_ app: InstalledApp) async throws -> [String] {
         struct Results: Decodable {
-            struct Item: Decodable { let full_name: String, name: String }
+            struct Item: Decodable { let full_name: String }
             let items: [Item]
         }
         var url = URLComponents(string: "https://api.github.com/search/repositories")!
-        url.queryItems = [URLQueryItem(name: "q", value: "\(app.name) in:name"), URLQueryItem(name: "per_page", value: "5")]
+        url.queryItems = [URLQueryItem(name: "q", value: "\(app.name) in:name"), URLQueryItem(name: "per_page", value: "10")]
         guard let data = try await get(url.url!, quota: "search") else { return [] }
-        return try JSONDecoder().decode(Results.self, from: data).items
-            .filter { simplified($0.name) == simplified(app.name) }.prefix(2).map(\.full_name)
+        return likelyRepos(try JSONDecoder().decode(Results.self, from: data).items.map(\.full_name), named: app.name)
     }
 
     private func release(of repo: String, for app: InstalledApp, provenBy installed: Version?) async throws -> Release? {
@@ -91,7 +90,12 @@ func gitHubRelease(json: Data, installed: Version?, needsPassword: Bool = false)
     }
     var releases = try JSONDecoder().decode([Item].self, from: json).compactMap { item in Version(item.tag_name).map { ($0, item) } }
     if let installed {
-        guard let (_, proof) = releases.first(where: { $0.0 == installed }) else { return nil }
+        guard let (_, proof) = releases.first(where: { version, item in
+            // Some developers only put the full version in the name of the file: "app-0.90.dmg" in release "0.9".
+            version == installed || item.assets.contains { asset in
+                macDownload([asset.name]) != nil && asset.name.matches(of: /\d+(?:\.\d+)+/).contains { Version(String($0.output)) == installed }
+            }
+        }) else { return nil }
         // An older release with a higher number was counted in another way: "0.65" came before "0.7", and "20180701" before "2026.08.02".
         if let date = proof.published_at { releases.removeAll { ($0.1.published_at ?? date) < date } }
     }
@@ -138,6 +142,20 @@ func gitHubRepo(bundleID: String) -> String? {
     guard parts.count > 1, let owner = parts.first, let repo = parts.last,
           "\(owner)/\(repo)".wholeMatch(of: /[A-Za-z0-9-]+\/[A-Za-z0-9_-]+/) != nil else { return nil }
     return "\(owner)/\(repo)"
+}
+
+/// The three most likely repositories of an app, best first: the owner has its name, the repository has its name, or
+/// starts with it ("picmal-releases", but not "BraveOriginFree" for Brave Origin).
+func likelyRepos(_ repos: [String], named name: String) -> [String] {
+    func rank(_ repo: String) -> Int? {
+        let parts = repo.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { return nil }
+        let words = parts[1].split { "-_.".contains($0) }
+        if simplified(parts[0]) == simplified(name) { return 0 }
+        if simplified(parts[1]) == simplified(name) { return 1 }
+        return words.indices.contains { simplified(words[...$0].joined()) == simplified(name) } ? 2 : nil
+    }
+    return Array((0...2).flatMap { wanted in repos.filter { rank($0) == wanted } }.prefix(3))
 }
 
 /// Repositories linked from the app's own code that carry its name; the others are its dependencies.

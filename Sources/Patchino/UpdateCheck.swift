@@ -200,23 +200,39 @@ func caskRelease(_ cask: Cask, for app: InstalledApp, homebrewToken: String?, mi
 
 private func appStoreReleases(_ apps: [InstalledApp], entity: String) async throws -> [String: Release] {
     guard !apps.isEmpty else { return [:] }
-    struct Lookup: Decodable {
-        struct Item: Decodable { let bundleId: String?, version: String?, trackViewUrl: String?, releaseNotes: String? }
-        let results: [Item]
-    }
     var url = URLComponents(string: "https://itunes.apple.com/lookup")!
     url.queryItems = [
-        URLQueryItem(name: "bundleId", value: apps.map(\.bundleID).joined(separator: ",")),
+        URLQueryItem(name: "bundleId", value: apps.flatMap { [$0.bundleID, shortened($0.bundleID)].compactMap { $0 } }.joined(separator: ",")),
         URLQueryItem(name: "country", value: Locale.current.region?.identifier ?? "US"),
         URLQueryItem(name: "entity", value: entity),
     ]
+    return try appStoreReleases(json: await fetch(url.string!), for: apps)
+}
+
+func appStoreReleases(json: Data, for apps: [InstalledApp], macOS: Version = .macOS) throws -> [String: Release] {
+    struct Lookup: Decodable {
+        struct Item: Decodable { let bundleId: String?, version: String?, trackName: String?, trackViewUrl: String?, releaseNotes: String?, minimumOsVersion: String? }
+        let results: [Item]
+    }
+    let items = try JSONDecoder().decode(Lookup.self, from: json).results
     var releases: [String: Release] = [:]
-    for item in try JSONDecoder().decode(Lookup.self, from: await fetch(url.string!)).results {
-        guard let id = item.bundleId, let version = item.version else { continue }
+    for app in apps {
+        let item = items.first { $0.bundleId == app.bundleID } ?? items.first { item in
+            // Replaced by a new app in the store, which does not update this one. Once that is installed, there is nothing left to offer.
+            item.bundleId != nil && item.bundleId == shortened(app.bundleID) && item.trackName?.hasPrefix(app.name) == true
+                && macOS.isAtLeast(item.minimumOsVersion) && !apps.contains { $0.bundleID == item.bundleId }
+        }
+        guard let item, let version = item.version else { continue }
         let page = item.trackViewUrl.flatMap { URL(string: $0.replacing(/^https/, with: "macappstore")) }
-        releases[id] = Release(version: version, route: page.map(Route.appStore), source: "App Store", notes: item.releaseNotes, page: item.trackViewUrl.flatMap(URL.init(string:)))
+        releases[app.bundleID] = Release(version: version, route: page.map(Route.appStore), source: "App Store", notes: item.releaseNotes, page: item.trackViewUrl.flatMap(URL.init(string:)))
     }
     return releases
+}
+
+/// The name a developer often gives the successor of an app: "com.apple.iWork.Keynote" -> "com.apple.Keynote".
+func shortened(_ bundleID: String) -> String? {
+    let parts = bundleID.split(separator: ".")
+    return parts.count > 3 ? (parts.prefix(2) + parts.suffix(1)).joined(separator: ".") : nil
 }
 
 func sparkleRelease(appcast: Data, needsPassword: Bool = false, macOS: Version = .macOS) throws -> Release? {
