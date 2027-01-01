@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addIconMenu()
         agents.update(AgentServer(model: model))
         Task { await model.run() }
+        Task { await model.watch() }
     }
 
     func showPermissions() {
