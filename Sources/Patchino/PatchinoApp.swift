@@ -176,7 +176,7 @@ struct AppList: View {
             if row.isAutomatable, !row.selfUpdating || row.status == .update || model.isAutomatic(row) {
                 Toggle("Let Patchino update \(row.name) automatically", isOn: automatic(row))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    .help("Let Patchino update this app automatically")
+                    .help("Let Patchino update this app automatically, once a new version is three days old")
                     .frame(width: 40)
             } else {
                 Color.clear.frame(width: 40, height: 1)

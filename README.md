@@ -34,6 +34,7 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 - **More about an app:** click its name to open its website, its page in the App Store or its release on GitHub.
 - **Open apps:** the Update button quits the app for you and opens it again afterwards. "Update All" and automatic updates leave open apps alone.
 - **Apps that don't say who made them,** because they have no valid signature: Patchino can't check an update, so the button opens the website instead.
+- **Automatic updates** wait until a version is three days old, because a broken or hacked one is often found out by then. Patchino doesn't wait when the version you have has a known security hole.
 - **New major versions** that may need a new license wait for your click.
 - **An update you don't want:** right-click the app and choose "Skip Version". It is not installed automatically either, and you hear about the next one as usual.
 - **App Store apps** are updated in the App Store. The button takes you there.
