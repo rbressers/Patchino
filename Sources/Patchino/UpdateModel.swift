@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -17,6 +18,11 @@ final class UpdateModel {
     /// Starts the version of Patchino that is on disk now, and quits this one.
     @ObservationIgnored var restart: () async throws -> Void = {}
     @ObservationIgnored private var needsRestart = false
+    /// Nobody touched the keyboard or the mouse for five minutes.
+    // shortcut: a film or a call also counts as idle, look at what keeps the screen on when updates get in the way of those
+    @ObservationIgnored var isIdle: () -> Bool = {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) >= 5 * 60
+    }
     /// "app path|release" of failures already reported, because a failing update is tried again at every check.
     @ObservationIgnored private var reportedFailures: Set<String> = []
     private(set) var installing: Set<AppRow.ID> = []
@@ -26,7 +32,15 @@ final class UpdateModel {
     var automatic = Set(UserDefaults.standard.stringArray(forKey: "automatic") ?? []) {
         didSet { UserDefaults.standard.set(automatic.sorted(), forKey: "automatic") }
     }
-    /// Not in the list above, because it is on by default and has to survive moving Patchino to another folder.
+    /// Makes every app automatic, but only while nobody uses the Mac.
+    var updatesWhenIdle = UserDefaults.standard.bool(forKey: "updatesWhenIdle") {
+        didSet { UserDefaults.standard.set(updatesWhenIdle, forKey: "updatesWhenIdle") }
+    }
+    /// The apps the user switched off, which stay off when every app is automatic.
+    private(set) var manual = Set(UserDefaults.standard.stringArray(forKey: "manual") ?? []) {
+        didSet { UserDefaults.standard.set(manual.sorted(), forKey: "manual") }
+    }
+    /// Not in the lists above, because it is on by default and has to survive moving Patchino to another folder.
     private var updatesPatchino = UserDefaults.standard.object(forKey: "updatesPatchino") as? Bool ?? true {
         didSet { UserDefaults.standard.set(updatesPatchino, forKey: "updatesPatchino") }
     }
@@ -85,17 +99,34 @@ final class UpdateModel {
     /// Patchino itself comes last.
     private var automaticUpdates: [AppRow] { (bulkUpdates + unattendedUpdates.filter(\.app.isPatchino)).filter(isAutomatic) }
 
-    func isAutomatic(_ row: AppRow) -> Bool { row.app.isPatchino ? updatesPatchino : automatic.contains(row.id) }
+    /// For the menu bar. With every app automatic, only the updates that need the user, also because they failed.
+    var badgeCount: Int { updatesWhenIdle ? updateCount - automaticUpdates.count { errors[$0.id] == nil } : updateCount }
+
+    /// The automatic updates that can go ahead now.
+    private var dueUpdates: [AppRow] {
+        // A check that is still running can find a newer version, and waiting for another update can take until the user is back.
+        guard !isChecking, installing.isEmpty, !updatesWhenIdle || isIdle() else { return [] }
+        return automaticUpdates.filter { isSettled($0) && errors[$0.id] == nil && !isInUse($0.app) }
+    }
+
+    func isAutomatic(_ row: AppRow) -> Bool {
+        row.app.isPatchino ? updatesPatchino : updatesWhenIdle ? row.isAutomatable && !manual.contains(row.id) : automatic.contains(row.id)
+    }
 
     func setAutomatic(_ isOn: Bool, for row: AppRow) {
-        if row.app.isPatchino { updatesPatchino = isOn } else if isOn { automatic.insert(row.id) } else { automatic.remove(row.id) }
+        if row.app.isPatchino { updatesPatchino = isOn }
+        else if isOn { automatic.insert(row.id); manual.remove(row.id) }
+        else { automatic.remove(row.id); manual.insert(row.id) }
     }
 
     /// Looks often and does little, because one long timer would miss its moment on a sleeping or offline Mac.
     func run() async {
         while !Task.isCancelled {
             await refresh()
-            try? await Task.sleep(for: .seconds(10 * 60))
+            let next = ContinuousClock.now + .seconds(10 * 60)
+            // Looks for a moment without anyone every minute, because many Macs go to sleep soon after that.
+            repeat { try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10)) }
+            while !Task.isCancelled && .now < next && (!updatesWhenIdle || dueUpdates.isEmpty)
         }
     }
 
@@ -113,9 +144,21 @@ final class UpdateModel {
     func refresh() async {
         let installed = await Task.detached { InstalledApp.scan() }.value
         takeOver(installed)
+        // Another round is busy, and tells about it when it is done.
+        guard !isChecking, installing.isEmpty else { return }
         let new = needsCheck(lastCheck: lastCheck, now: Date(), known: rows.map(\.app), installed: installed) ? await check() : []
-        let due = automaticUpdates.filter { isSettled($0) && errors[$0.id] == nil && !isInUse($0.app) && !installing.contains($0.id) }
-        await installAll(due)
+        var due: [AppRow] = [], seen: Set<AppRow.ID> = []
+        // One by one: meanwhile the user can come back, skip a version or turn a switch off, and an app can update itself.
+        while let next = dueUpdates.first(where: { !seen.contains($0.id) }) {
+            seen.insert(next.id)
+            guard let app = InstalledApp(url: next.app.url), app.bundleID == next.app.bundleID, app.origin == next.app.origin else { continue }
+            takeOver([app])
+            guard let row = dueUpdates.first(where: { $0.id == next.id }) else { continue }
+            due.append(row)
+            await installAll([row])
+            // Comes last, because it restarts.
+            if row.app.isPatchino { break }
+        }
         // Opened during the download: not a failure, wait for a later round.
         for row in due where isInUse(row.app) { errors[row.id] = nil }
 
@@ -242,6 +285,9 @@ final class UpdateModel {
     }
 
     private func installAll(_ updates: [AppRow]) async {
+        // A Mac that goes to sleep breaks off the download.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Updating apps")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
         let updates = updates.filter { !installing.contains($0.id) }
         installing.formUnion(updates.map(\.id))
         for row in updates {
@@ -260,6 +306,7 @@ final class UpdateModel {
             try await uninstall(row)
             rows.removeAll { $0.id == row.id }
             automatic.remove(row.id)
+            manual.remove(row.id)
             handled[row.id] = nil
             skipped[row.id] = nil
         } catch {

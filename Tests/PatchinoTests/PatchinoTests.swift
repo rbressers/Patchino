@@ -697,6 +697,111 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(log.events == ["install \(app.name)"])
     }
 
+    @Test func updatesEverythingWhileIdle() async throws {
+        let apps = try (1...3).map { _ in try makeApp() }, open = try makeApp(bundleID: "com.apple.dock"), major = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { try await log.install($0) }
+        let before = (model.automatic, model.firstSeen, model.waiting)
+        defer {
+            (model.automatic, model.firstSeen, model.waiting) = before
+            for key in ["updatesWhenIdle", "manual"] { UserDefaults.standard.removeObject(forKey: key) }
+            for app in apps + [open, major] { try? FileManager.default.removeItem(at: app.url) }
+        }
+        var isIdle = true
+        model.isIdle = { isIdle }
+        await source.offer((apps + [open]).map { ($0, "1.1", unreachable) } + [(major, "2.0", unreachable)])
+        settle("1.1", apps + [open], in: model)
+        settle("2.0", [major], in: model)
+        await model.refresh()
+        #expect(!model.updatesWhenIdle && log.events.isEmpty && model.badgeCount == 5)  // off by default
+
+        model.updatesWhenIdle = true
+        model.setAutomatic(false, for: try #require(model.rows.first { $0.id == apps[2].url.path }))
+        #expect(model.updateCount == 5 && model.badgeCount == 2)  // the one left out and the major version
+        #expect(!model.isAutomatic(AppRow(app: apps[0], release: Release(version: "1.1", route: page, source: ""), selfUpdating: false)))
+        #expect(UpdateModel().updatesWhenIdle && UpdateModel().manual == [apps[2].url.path])  // survives a restart
+        isIdle = false
+        await model.refresh()
+        #expect(log.events.isEmpty)
+        // Back during the first update.
+        isIdle = true
+        model.isIdle = { isIdle && log.events.isEmpty }
+        await model.refresh()
+        #expect(log.events == ["install \(apps[0].name)"] && model.installing.isEmpty && model.errors.isEmpty)
+        model.isIdle = { true }
+        await source.offer((apps[1...] + [open]).map { ($0, "1.1", unreachable) } + [(major, "2.0", unreachable)])
+        await model.refresh()
+        #expect(log.events == apps[..<2].map { "install \($0.name)" })
+    }
+
+    @Test(arguments: ["switch off", "leave out", "skip", "updates itself", "removed", "another app"]) func looksAgainBeforeTheNextUpdate(change: String) async throws {
+        let first = try makeApp(), second = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { try await log.install($0) }
+        let before = (model.automatic, model.firstSeen)
+        defer {
+            (model.automatic, model.firstSeen) = before
+            for key in ["updatesWhenIdle", "manual", "skipped"] { UserDefaults.standard.removeObject(forKey: key) }
+            for app in [first, second] { try? FileManager.default.removeItem(at: app.url) }
+        }
+        await source.offer([(first, "1.1", unreachable), (second, "1.1", unreachable)])
+        settle("1.1", [first, second], in: model)
+        model.isIdle = { true }
+        model.updatesWhenIdle = true
+        log.meanwhile = {
+            let row = try #require(model.rows.first { $0.id == second.url.path })
+            switch change {
+            case "switch off": model.updatesWhenIdle = false
+            case "leave out": model.setAutomatic(false, for: row)
+            case "skip": model.setSkipped(true, for: row)
+            case "removed": try FileManager.default.removeItem(at: second.url)
+            default:
+                let info: NSDictionary = change == "another app" ? ["CFBundleIdentifier": "com.example.another", "CFBundleShortVersionString": "1.0"]
+                    : ["CFBundleIdentifier": second.bundleID, "CFBundleShortVersionString": "1.2"]
+                try info.write(to: second.url.appending(path: "Contents/Info.plist"))
+            }
+        }
+        await model.refresh()
+        #expect(log.events == ["install \(first.name)"] && model.errors.isEmpty)
+    }
+
+    @Test func oneRoundAtATime() async throws {
+        let first = try makeApp(), second = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { await log.pause(); try await log.install($0) }
+        let before = (model.automatic, model.firstSeen)
+        defer { (model.automatic, model.firstSeen) = before; for app in [first, second] { try? FileManager.default.removeItem(at: app.url) } }
+        await source.offer([(first, "1.1", unreachable), (second, "1.1", unreachable)])
+        settle("1.1", [first, second], in: model)
+        model.automatic = [first.url.path, second.url.path]
+        model.notify = { log.events.append($0.title) }
+        log.pause = {
+            log.pause = {}
+            await model.refresh()  // such as from opening the panel
+            #expect(log.events.isEmpty)
+        }
+        await model.refresh()
+        #expect(log.events == ["install \(first.name)", "install \(second.name)", "\(first.name) and \(second.name) were updated"])
+    }
+
+    @Test func installsNothingDuringACheck() async throws {
+        let app = try makeApp(), log = Log()
+        let found = CheckResult(rows: [AppRow(app: app, release: Release(version: "1.1", route: unreachable, source: ""), selfUpdating: false)], isComplete: true)
+        let model = UpdateModel { await log.pause(); return found } install: { try await log.install($0) }
+        let before = model.firstSeen
+        defer { model.firstSeen = before; UserDefaults.standard.removeObject(forKey: "updatesWhenIdle"); try? FileManager.default.removeItem(at: app.url) }
+        settle("1.1", [app], in: model)
+        model.isIdle = { true }
+        model.updatesWhenIdle = true
+        await model.check()
+        #expect(model.badgeCount == 0)
+        log.pause = {
+            log.pause = {}
+            await model.refresh()  // another round
+            #expect(log.events.isEmpty)
+        }
+        log.failure = InstallError("No permission")
+        await model.refresh()
+        #expect(log.events.count == 1 && model.badgeCount == 1)  // failed, so it needs the user
+    }
+
     @Test func failedAutomaticUpdateOnce() async throws {
         let app = try makeApp(), source = Source(), model = UpdateModel { await source.check() }
         let before = model.automatic
@@ -875,8 +980,12 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
     @MainActor private final class Log {
         var events: [String] = []
         var failure: InstallError?
+        /// What happens while an app is being installed.
+        var meanwhile: () throws -> Void = {}
+        var pause: @MainActor () async -> Void = {}
         func install(_ row: AppRow) throws {
             events.append("install \(row.name)")
+            try meanwhile()
             if let failure { throw failure }
             let info: NSDictionary = ["CFBundleIdentifier": row.app.bundleID, "CFBundleShortVersionString": "1.1"]
             try info.write(to: row.app.url.appending(path: "Contents/Info.plist"))
@@ -918,6 +1027,16 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
             await model.refresh()
             #expect(log.events.prefix(2) == ["install \(other.name)", "install \(patchino.name)"])
             #expect(log.events.count == 4 && log.events[2].hasSuffix("were updated") && log.events.last == "restart")
+        }
+    }
+
+    @Test func installsNothingBetweenItsUpdateAndTheRestart() async throws {
+        try await updatePatchino { model, log, patchino, other in
+            model.automatic = [other.url.path]
+            model.firstSeen[other.url.path] = nil
+            log.meanwhile = { model.firstSeen[other.url.path] = ["1.1": .distantPast] }
+            await model.refresh()
+            #expect(log.events == ["install \(patchino.name)", "\(patchino.name) was updated", "restart"])
         }
     }
 
