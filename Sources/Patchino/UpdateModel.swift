@@ -99,13 +99,13 @@ final class UpdateModel {
     /// Patchino itself comes last.
     private var automaticUpdates: [AppRow] { (bulkUpdates + unattendedUpdates.filter(\.app.isPatchino)).filter(isAutomatic) }
 
-    /// For the menu bar. With every app automatic, only the updates that need the user.
-    var badgeCount: Int { updatesWhenIdle ? updateCount - automaticUpdates.count : updateCount }
+    /// For the menu bar. With every app automatic, only the updates that need the user, also because they failed.
+    var badgeCount: Int { updatesWhenIdle ? updateCount - automaticUpdates.count { errors[$0.id] == nil } : updateCount }
 
-    private var isGoodMoment: Bool { !updatesWhenIdle || isIdle() }
     /// The automatic updates that can go ahead now.
     private var dueUpdates: [AppRow] {
-        guard isGoodMoment else { return [] }
+        // A check that is still running can find a newer version.
+        guard !isChecking, !updatesWhenIdle || isIdle() else { return [] }
         return automaticUpdates.filter { isSettled($0) && errors[$0.id] == nil && !isInUse($0.app) && !installing.contains($0.id) }
     }
 
@@ -123,11 +123,9 @@ final class UpdateModel {
     func run() async {
         while !Task.isCancelled {
             await refresh()
-            for _ in 1...10 {
-                try? await Task.sleep(for: .seconds(60))
-                // Many Macs go to sleep soon after they become idle.
-                if updatesWhenIdle, !dueUpdates.isEmpty { break }
-            }
+            let next = ContinuousClock.now + .seconds(10 * 60)
+            // Looks more often for a moment without anyone, because many Macs go to sleep soon after that.
+            repeat { try? await Task.sleep(for: .seconds(updatesWhenIdle ? 60 : 10 * 60)) } while !Task.isCancelled && .now < next && dueUpdates.isEmpty
         }
     }
 
@@ -146,8 +144,14 @@ final class UpdateModel {
         let installed = await Task.detached { InstalledApp.scan() }.value
         takeOver(installed)
         let new = needsCheck(lastCheck: lastCheck, now: Date(), known: rows.map(\.app), installed: installed) ? await check() : []
-        let due = dueUpdates
-        await installAll(due) { self.isGoodMoment }
+        var due: [AppRow] = []
+        // One by one: meanwhile the user can come back, skip a version or turn a switch off, and an app can update itself.
+        while let next = dueUpdates.first(where: { row in !due.contains { $0.id == row.id } }) {
+            takeOver([InstalledApp(url: next.app.url)].compactMap { $0 })
+            guard let row = dueUpdates.first(where: { $0.id == next.id }) else { continue }
+            due.append(row)
+            await installAll([row])
+        }
         // Opened during the download: not a failure, wait for a later round.
         for row in due where isInUse(row.app) { errors[row.id] = nil }
 
@@ -273,7 +277,7 @@ final class UpdateModel {
         }
     }
 
-    private func installAll(_ updates: [AppRow], while isAllowed: () -> Bool = { true }) async {
+    private func installAll(_ updates: [AppRow]) async {
         // A Mac that goes to sleep breaks off the download.
         let activity = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Updating apps")
         defer { ProcessInfo.processInfo.endActivity(activity) }
@@ -282,7 +286,7 @@ final class UpdateModel {
         for row in updates {
             // Restarting ends every other update.
             while row.app.isPatchino, installing.count > 1 { try? await Task.sleep(for: .milliseconds(200)) }
-            if !isQuitting, isAllowed() { await update(row) }
+            if !isQuitting { await update(row) }
             installing.remove(row.id)
         }
     }

@@ -173,7 +173,7 @@ struct AppList: View {
             .lineLimit(1)
             Spacer()
             if row.selfUpdating { Image(systemName: "arrow.clockwise").foregroundStyle(.secondary).help("Updates itself").accessibilityLabel("Updates itself") }
-            if row.isAutomatable, !row.selfUpdating || row.status == .update || model.isAutomatic(row) {
+            if row.isAutomatable, !row.selfUpdating || row.status == .update || model.updatesWhenIdle || model.isAutomatic(row) {
                 Toggle("Let Patchino update \(row.name) automatically", isOn: automatic(row))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     .help("Let Patchino update this app automatically, once a new version is three days old")

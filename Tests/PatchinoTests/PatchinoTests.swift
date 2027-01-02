@@ -733,6 +733,55 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(log.events == apps[..<2].map { "install \($0.name)" })
     }
 
+    @Test(arguments: ["switch off", "leave out", "skip", "updates itself"]) func looksAgainBeforeTheNextUpdate(change: String) async throws {
+        let first = try makeApp(), second = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { try await log.install($0) }
+        let before = (model.automatic, model.firstSeen)
+        defer {
+            (model.automatic, model.firstSeen) = before
+            for key in ["updatesWhenIdle", "manual", "skipped"] { UserDefaults.standard.removeObject(forKey: key) }
+            for app in [first, second] { try? FileManager.default.removeItem(at: app.url) }
+        }
+        await source.offer([(first, "1.1", unreachable), (second, "1.1", unreachable)])
+        settle("1.1", [first, second], in: model)
+        model.isIdle = { true }
+        model.updatesWhenIdle = true
+        log.meanwhile = {
+            let row = try #require(model.rows.first { $0.id == second.url.path })
+            switch change {
+            case "switch off": model.updatesWhenIdle = false
+            case "leave out": model.setAutomatic(false, for: row)
+            case "skip": model.setSkipped(true, for: row)
+            default:
+                let info: NSDictionary = ["CFBundleIdentifier": second.bundleID, "CFBundleShortVersionString": "1.2"]
+                try info.write(to: second.url.appending(path: "Contents/Info.plist"))
+            }
+        }
+        await model.refresh()
+        #expect(log.events == ["install \(first.name)"] && model.errors.isEmpty)
+    }
+
+    @Test func installsNothingDuringACheck() async throws {
+        let app = try makeApp(), log = Log()
+        let found = CheckResult(rows: [AppRow(app: app, release: Release(version: "1.1", route: unreachable, source: ""), selfUpdating: false)], isComplete: true)
+        let model = UpdateModel { await log.duringCheck(); return found } install: { try await log.install($0) }
+        let before = model.firstSeen
+        defer { model.firstSeen = before; UserDefaults.standard.removeObject(forKey: "updatesWhenIdle"); try? FileManager.default.removeItem(at: app.url) }
+        settle("1.1", [app], in: model)
+        model.isIdle = { true }
+        model.updatesWhenIdle = true
+        await model.check()
+        #expect(model.badgeCount == 0)
+        log.duringCheck = {
+            log.duringCheck = {}
+            await model.refresh()  // another round
+            #expect(log.events.isEmpty)
+        }
+        log.failure = InstallError("No permission")
+        await model.refresh()
+        #expect(log.events.count == 1 && model.badgeCount == 1)  // failed, so it needs the user
+    }
+
     @Test func failedAutomaticUpdateOnce() async throws {
         let app = try makeApp(), source = Source(), model = UpdateModel { await source.check() }
         let before = model.automatic
@@ -911,8 +960,12 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
     @MainActor private final class Log {
         var events: [String] = []
         var failure: InstallError?
+        /// What happens while an app is being installed.
+        var meanwhile: () throws -> Void = {}
+        var duringCheck: @MainActor () async -> Void = {}
         func install(_ row: AppRow) throws {
             events.append("install \(row.name)")
+            try meanwhile()
             if let failure { throw failure }
             let info: NSDictionary = ["CFBundleIdentifier": row.app.bundleID, "CFBundleShortVersionString": "1.1"]
             try info.write(to: row.app.url.appending(path: "Contents/Info.plist"))
