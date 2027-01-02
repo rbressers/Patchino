@@ -697,6 +697,40 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(log.events == ["install \(app.name)"])
     }
 
+    @Test func updatesEverythingWhileIdle() async throws {
+        let apps = try (1...3).map { _ in try makeApp() }, open = try makeApp(bundleID: "com.apple.dock"), major = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { try await log.install($0) }
+        let before = (model.automatic, model.firstSeen, model.waiting)
+        defer {
+            (model.automatic, model.firstSeen, model.waiting) = before
+            for key in ["updatesWhenIdle", "manual"] { UserDefaults.standard.removeObject(forKey: key) }
+            for app in apps + [open, major] { try? FileManager.default.removeItem(at: app.url) }
+        }
+        var isIdle = true
+        model.isIdle = { isIdle }
+        await source.offer((apps + [open]).map { ($0, "1.1", unreachable) } + [(major, "2.0", unreachable)])
+        settle("1.1", apps + [open], in: model)
+        settle("2.0", [major], in: model)
+        await model.refresh()
+        #expect(!model.updatesWhenIdle && log.events.isEmpty)  // off by default
+
+        model.updatesWhenIdle = true
+        model.setAutomatic(false, for: try #require(model.rows.first { $0.id == apps[2].url.path }))
+        #expect(UpdateModel().updatesWhenIdle && UpdateModel().manual == [apps[2].url.path])  // survives a restart
+        isIdle = false
+        await model.refresh()
+        #expect(log.events.isEmpty)
+        // Back during the first update.
+        isIdle = true
+        model.isIdle = { isIdle && log.events.isEmpty }
+        await model.refresh()
+        #expect(log.events == ["install \(apps[0].name)"] && model.installing.isEmpty && model.errors.isEmpty)
+        model.isIdle = { true }
+        await source.offer((apps[1...] + [open]).map { ($0, "1.1", unreachable) } + [(major, "2.0", unreachable)])
+        await model.refresh()
+        #expect(log.events == apps[..<2].map { "install \($0.name)" })
+    }
+
     @Test func failedAutomaticUpdateOnce() async throws {
         let app = try makeApp(), source = Source(), model = UpdateModel { await source.check() }
         let before = model.automatic

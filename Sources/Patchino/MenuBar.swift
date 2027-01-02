@@ -147,6 +147,10 @@ struct MenuBarPanel: View {
                 .clipShape(.rect(cornerRadius: 14))
             }
             VStack(alignment: .leading, spacing: 8) {
+                setting("Update all apps automatically", isOn: Binding { model.updatesWhenIdle } set: { setUpdatesWhenIdle($0) })
+                Text("While you are not using your Mac. Open apps are left alone.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Divider()
                 setting("Notify about new versions", isOn: Binding { model.announcesNewVersions } set: { setAnnouncesNewVersions($0) })
                 Divider()
                 setting("Open at login", isOn: Binding { opensAtLogin } set: { setOpensAtLogin($0) })
@@ -194,6 +198,11 @@ struct MenuBarPanel: View {
         .frame(height: 46)
         .contentShape(.rect)
         .contextMenu { SkipButton(row: row, model: model) }
+    }
+
+    private func setUpdatesWhenIdle(_ isOn: Bool) {
+        model.updatesWhenIdle = isOn
+        if isOn { Task { await Notifications.requestPermission() } }
     }
 
     private func setAnnouncesNewVersions(_ isOn: Bool) {

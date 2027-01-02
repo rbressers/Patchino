@@ -7,7 +7,7 @@
 Patchino shows every app on your Mac in one list, with its installed and latest version. Update apps with a click, or let Patchino do it for you.
 
 - **Finds updates in many places:** the Homebrew catalog, the App Store, the app's own update feed and GitHub. You don't need Homebrew.
-- **Updates by itself, if you want:** turn it on per app. An app you are using is left alone until you quit it.
+- **Updates by itself, if you want:** turn it on per app, or for all apps at once. An app you are using is left alone until you quit it.
 - **Warns about known security holes:** a red shield means the version you have is unsafe, so you know what to update first.
 - **Checks before it installs:** an app that Patchino downloads has to come from the same developer as the one you have, and macOS has to accept it.
 - **Stays out of the way:** it lives in the menu bar and checks twice a day.
@@ -35,6 +35,7 @@ At the first start, Patchino helps you allow what it needs from macOS: notificat
 - **Open apps:** the Update button quits the app for you and opens it again afterwards. "Update All" and automatic updates leave open apps alone. If an app stays open for three days, a notification offers to restart and update it.
 - **Apps that don't say who made them,** because they have no valid signature: Patchino can't check an update, so the button opens the website instead.
 - **Automatic updates** wait until a version is three days old, because a broken or hacked one is often found out by then. Patchino doesn't wait when the version you have has a known security hole.
+- **All apps at once:** turn on "Update all apps automatically" in the menu bar panel. Patchino then updates while nobody has used the keyboard or mouse for five minutes, and stops after the current app when you are back. Turn off the switch behind an app to leave that one out.
 - **New major versions** that may need a new license wait for your click.
 - **An update you don't want:** right-click the app and choose "Skip Version". It is not installed automatically either, and you hear about the next one as usual.
 - **App Store apps** are updated in the App Store. The button takes you there.
