@@ -98,7 +98,7 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let count = delegate.model.updateCount
+        let count = delegate.model.badgeCount
         Label { Text(count == 0 ? "" : "\(count)") } icon: { Image(nsImage: Self.icon) }
             .labelStyle(.titleAndIcon)
             .accessibilityLabel("Patchino, \(count) updates")
@@ -148,7 +148,7 @@ struct MenuBarPanel: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 setting("Update all apps automatically", isOn: Binding { model.updatesWhenIdle } set: { setUpdatesWhenIdle($0) })
-                Text("While you are not using your Mac. Open apps are left alone.")
+                Text("While you are not using your Mac, once a version is three days old. Open apps are left alone.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Divider()
                 setting("Notify about new versions", isOn: Binding { model.announcesNewVersions } set: { setAnnouncesNewVersions($0) })

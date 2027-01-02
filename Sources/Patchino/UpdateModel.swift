@@ -99,6 +99,9 @@ final class UpdateModel {
     /// Patchino itself comes last.
     private var automaticUpdates: [AppRow] { (bulkUpdates + unattendedUpdates.filter(\.app.isPatchino)).filter(isAutomatic) }
 
+    /// For the menu bar. With every app automatic, only the updates that need the user.
+    var badgeCount: Int { updatesWhenIdle ? updateCount - automaticUpdates.count : updateCount }
+
     private var isGoodMoment: Bool { !updatesWhenIdle || isIdle() }
     /// The automatic updates that can go ahead now.
     private var dueUpdates: [AppRow] {
@@ -107,7 +110,7 @@ final class UpdateModel {
     }
 
     func isAutomatic(_ row: AppRow) -> Bool {
-        row.app.isPatchino ? updatesPatchino : updatesWhenIdle ? !manual.contains(row.id) : automatic.contains(row.id)
+        row.app.isPatchino ? updatesPatchino : updatesWhenIdle ? row.isAutomatable && !manual.contains(row.id) : automatic.contains(row.id)
     }
 
     func setAutomatic(_ isOn: Bool, for row: AppRow) {

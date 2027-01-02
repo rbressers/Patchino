@@ -712,10 +712,12 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         settle("1.1", apps + [open], in: model)
         settle("2.0", [major], in: model)
         await model.refresh()
-        #expect(!model.updatesWhenIdle && log.events.isEmpty)  // off by default
+        #expect(!model.updatesWhenIdle && log.events.isEmpty && model.badgeCount == 5)  // off by default
 
         model.updatesWhenIdle = true
         model.setAutomatic(false, for: try #require(model.rows.first { $0.id == apps[2].url.path }))
+        #expect(model.updateCount == 5 && model.badgeCount == 2)  // the one left out and the major version
+        #expect(!model.isAutomatic(AppRow(app: apps[0], release: Release(version: "1.1", route: page, source: ""), selfUpdating: false)))
         #expect(UpdateModel().updatesWhenIdle && UpdateModel().manual == [apps[2].url.path])  // survives a restart
         isIdle = false
         await model.refresh()
