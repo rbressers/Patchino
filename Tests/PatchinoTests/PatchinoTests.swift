@@ -733,7 +733,7 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(log.events == apps[..<2].map { "install \($0.name)" })
     }
 
-    @Test(arguments: ["switch off", "leave out", "skip", "updates itself"]) func looksAgainBeforeTheNextUpdate(change: String) async throws {
+    @Test(arguments: ["switch off", "leave out", "skip", "updates itself", "removed", "another app"]) func looksAgainBeforeTheNextUpdate(change: String) async throws {
         let first = try makeApp(), second = try makeApp(), source = Source(), log = Log()
         let model = UpdateModel { await source.check() } install: { try await log.install($0) }
         let before = (model.automatic, model.firstSeen)
@@ -752,8 +752,10 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
             case "switch off": model.updatesWhenIdle = false
             case "leave out": model.setAutomatic(false, for: row)
             case "skip": model.setSkipped(true, for: row)
+            case "removed": try FileManager.default.removeItem(at: second.url)
             default:
-                let info: NSDictionary = ["CFBundleIdentifier": second.bundleID, "CFBundleShortVersionString": "1.2"]
+                let info: NSDictionary = change == "another app" ? ["CFBundleIdentifier": "com.example.another", "CFBundleShortVersionString": "1.0"]
+                    : ["CFBundleIdentifier": second.bundleID, "CFBundleShortVersionString": "1.2"]
                 try info.write(to: second.url.appending(path: "Contents/Info.plist"))
             }
         }
@@ -761,10 +763,28 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         #expect(log.events == ["install \(first.name)"] && model.errors.isEmpty)
     }
 
+    @Test func oneRoundAtATime() async throws {
+        let first = try makeApp(), second = try makeApp(), source = Source(), log = Log()
+        let model = UpdateModel { await source.check() } install: { await log.pause(); try await log.install($0) }
+        let before = (model.automatic, model.firstSeen)
+        defer { (model.automatic, model.firstSeen) = before; for app in [first, second] { try? FileManager.default.removeItem(at: app.url) } }
+        await source.offer([(first, "1.1", unreachable), (second, "1.1", unreachable)])
+        settle("1.1", [first, second], in: model)
+        model.automatic = [first.url.path, second.url.path]
+        model.notify = { log.events.append($0.title) }
+        log.pause = {
+            log.pause = {}
+            await model.refresh()  // such as from opening the panel
+            #expect(log.events.isEmpty)
+        }
+        await model.refresh()
+        #expect(log.events == ["install \(first.name)", "install \(second.name)", "\(first.name) and \(second.name) were updated"])
+    }
+
     @Test func installsNothingDuringACheck() async throws {
         let app = try makeApp(), log = Log()
         let found = CheckResult(rows: [AppRow(app: app, release: Release(version: "1.1", route: unreachable, source: ""), selfUpdating: false)], isComplete: true)
-        let model = UpdateModel { await log.duringCheck(); return found } install: { try await log.install($0) }
+        let model = UpdateModel { await log.pause(); return found } install: { try await log.install($0) }
         let before = model.firstSeen
         defer { model.firstSeen = before; UserDefaults.standard.removeObject(forKey: "updatesWhenIdle"); try? FileManager.default.removeItem(at: app.url) }
         settle("1.1", [app], in: model)
@@ -772,8 +792,8 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         model.updatesWhenIdle = true
         await model.check()
         #expect(model.badgeCount == 0)
-        log.duringCheck = {
-            log.duringCheck = {}
+        log.pause = {
+            log.pause = {}
             await model.refresh()  // another round
             #expect(log.events.isEmpty)
         }
@@ -962,7 +982,7 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
         var failure: InstallError?
         /// What happens while an app is being installed.
         var meanwhile: () throws -> Void = {}
-        var duringCheck: @MainActor () async -> Void = {}
+        var pause: @MainActor () async -> Void = {}
         func install(_ row: AppRow) throws {
             events.append("install \(row.name)")
             try meanwhile()
@@ -1007,6 +1027,16 @@ func knowsVersionsWithAHole(version: String, build: String?, expected: Safety) t
             await model.refresh()
             #expect(log.events.prefix(2) == ["install \(other.name)", "install \(patchino.name)"])
             #expect(log.events.count == 4 && log.events[2].hasSuffix("were updated") && log.events.last == "restart")
+        }
+    }
+
+    @Test func installsNothingBetweenItsUpdateAndTheRestart() async throws {
+        try await updatePatchino { model, log, patchino, other in
+            model.automatic = [other.url.path]
+            model.firstSeen[other.url.path] = nil
+            log.meanwhile = { model.firstSeen[other.url.path] = ["1.1": .distantPast] }
+            await model.refresh()
+            #expect(log.events == ["install \(patchino.name)", "\(patchino.name) was updated", "restart"])
         }
     }
 

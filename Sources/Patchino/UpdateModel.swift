@@ -104,9 +104,9 @@ final class UpdateModel {
 
     /// The automatic updates that can go ahead now.
     private var dueUpdates: [AppRow] {
-        // A check that is still running can find a newer version.
-        guard !isChecking, !updatesWhenIdle || isIdle() else { return [] }
-        return automaticUpdates.filter { isSettled($0) && errors[$0.id] == nil && !isInUse($0.app) && !installing.contains($0.id) }
+        // A check that is still running can find a newer version, and waiting for another update can take until the user is back.
+        guard !isChecking, installing.isEmpty, !updatesWhenIdle || isIdle() else { return [] }
+        return automaticUpdates.filter { isSettled($0) && errors[$0.id] == nil && !isInUse($0.app) }
     }
 
     func isAutomatic(_ row: AppRow) -> Bool {
@@ -124,8 +124,9 @@ final class UpdateModel {
         while !Task.isCancelled {
             await refresh()
             let next = ContinuousClock.now + .seconds(10 * 60)
-            // Looks more often for a moment without anyone, because many Macs go to sleep soon after that.
-            repeat { try? await Task.sleep(for: .seconds(updatesWhenIdle ? 60 : 10 * 60)) } while !Task.isCancelled && .now < next && dueUpdates.isEmpty
+            // Looks for a moment without anyone every minute, because many Macs go to sleep soon after that.
+            repeat { try? await Task.sleep(for: .seconds(60), tolerance: .seconds(10)) }
+            while !Task.isCancelled && .now < next && (!updatesWhenIdle || dueUpdates.isEmpty)
         }
     }
 
@@ -143,14 +144,20 @@ final class UpdateModel {
     func refresh() async {
         let installed = await Task.detached { InstalledApp.scan() }.value
         takeOver(installed)
+        // Another round is busy, and tells about it when it is done.
+        guard !isChecking, installing.isEmpty else { return }
         let new = needsCheck(lastCheck: lastCheck, now: Date(), known: rows.map(\.app), installed: installed) ? await check() : []
-        var due: [AppRow] = []
+        var due: [AppRow] = [], seen: Set<AppRow.ID> = []
         // One by one: meanwhile the user can come back, skip a version or turn a switch off, and an app can update itself.
-        while let next = dueUpdates.first(where: { row in !due.contains { $0.id == row.id } }) {
-            takeOver([InstalledApp(url: next.app.url)].compactMap { $0 })
+        while let next = dueUpdates.first(where: { !seen.contains($0.id) }) {
+            seen.insert(next.id)
+            guard let app = InstalledApp(url: next.app.url), app.bundleID == next.app.bundleID, app.origin == next.app.origin else { continue }
+            takeOver([app])
             guard let row = dueUpdates.first(where: { $0.id == next.id }) else { continue }
             due.append(row)
             await installAll([row])
+            // Comes last, because it restarts.
+            if row.app.isPatchino { break }
         }
         // Opened during the download: not a failure, wait for a later round.
         for row in due where isInUse(row.app) { errors[row.id] = nil }
